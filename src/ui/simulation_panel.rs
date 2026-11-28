@@ -325,17 +325,23 @@ fn status_cluster(ui: &mut egui::Ui, client: &SimClientState) {
                 Color32::from_rgb(78, 82, 92),
             )
         };
+        // Same height and text style as the toolbar buttons beside it.
         ui.scope(|ui| {
-            ui.set_height(20.0);
-            ui.set_max_height(20.0);
+            ui.set_height(28.0);
+            ui.set_max_height(28.0);
             egui::Frame::NONE
                 .fill(bg)
                 .stroke(egui::Stroke::new(1.0_f32, border))
                 .corner_radius(8.0)
-                .inner_margin(egui::Margin::symmetric(8, 2))
+                .inner_margin(egui::Margin::symmetric(10, 4))
                 .show(ui, |ui| {
-                    ui.label(RichText::new(label).size(12.0).strong().color(fg))
-                        .on_hover_text(tip);
+                    ui.label(
+                        RichText::new(label)
+                            .text_style(egui::TextStyle::Button)
+                            .strong()
+                            .color(fg),
+                    )
+                    .on_hover_text(tip);
                 });
         });
         if pb.active {
@@ -1357,24 +1363,30 @@ fn draw_value_cell(
     width: f32,
 ) {
     let val = sim_client::value_label(st.as_ref());
-    // Exact clipped width — long ISO strings ellipsize inside; never expand Gen/trash.
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, ROW_H), egui::Sense::click());
-    if selected {
-        ui.painter().rect_filled(
-            rect.shrink2(Vec2::new(0.0, 1.0)),
-            2.0,
-            Color32::from_rgb(40, 64, 92),
-        );
-    }
     let color = if running {
         Color32::from_rgb(140, 210, 160)
     } else {
         CHROME_TEXT()
     };
-    let parent_clip = ui.clip_rect();
-    ui.allocate_new_ui(egui::UiBuilder::new().max_rect(rect), |ui| {
-        ui.set_clip_rect(parent_clip.intersect(rect));
-        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+    // Reserve exactly `width` so the Generator column always starts at the same x as its header.
+    // (allocate_new_ui would move the cursor to the label's text width, pulling later cells left.)
+    let cell = ui.allocate_ui_with_layout(
+        Vec2::new(width, ROW_H),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            // Without a min width the cell shrinks to its text, pulling the Generator column left.
+            ui.set_min_width(width);
+            let rect = ui.max_rect();
+            if selected {
+                ui.painter().rect_filled(
+                    rect.shrink2(Vec2::new(0.0, 1.0)),
+                    2.0,
+                    Color32::from_rgb(40, 64, 92),
+                );
+            }
+            // Exact clipped width — long ISO strings ellipsize inside; never expand Gen/trash.
+            let parent_clip = ui.clip_rect();
+            ui.set_clip_rect(parent_clip.intersect(rect));
             let resp = ui.add(
                 egui::Label::new(RichText::new(&val).monospace().color(color))
                     .truncate()
@@ -1384,8 +1396,10 @@ fn draw_value_cell(
                 apply_row_click(client, ids, id, mods);
             }
             resp.on_hover_text(&val);
-        });
-    });
+            rect
+        },
+    );
+    let rect = cell.inner;
     // Click on empty padding in the value cell still selects.
     let resp = ui.interact(rect, ui.id().with(("sim_val", id)), egui::Sense::click());
     if resp.clicked() {
