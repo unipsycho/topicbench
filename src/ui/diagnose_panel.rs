@@ -74,7 +74,58 @@ const RECHECK_EVERY: Duration = Duration::from_secs(10);
 const PASS: Color32 = Color32::from_rgb(90, 190, 120);
 const FAIL: Color32 = Color32::from_rgb(220, 90, 90);
 const WARN: Color32 = Color32::from_rgb(220, 180, 80);
-const SKIP: Color32 = Color32::from_rgb(140, 140, 150);
+/// Minimum contrast for the dimmed secondary text in this window (WCAG AAA for normal text).
+const MUTED_MIN_CONTRAST: f32 = 7.0;
+
+/// Secondary text colour for this window, derived from the active theme.
+///
+/// egui's `weak` text blends the text colour toward a mid-grey well, which is too low in
+/// contrast on several themes. Instead, start from the theme's text colour and step toward
+/// the window background, keeping the last colour that still meets [`MUTED_MIN_CONTRAST`].
+/// That keeps it visibly dimmer than the main text while staying readable on every theme.
+fn readable_muted() -> Color32 {
+    let bg = crate::ui::icons::CHROME_BG();
+    let fg = crate::ui::theme::chrome().text;
+    let mut best = fg;
+    for step in 1..=100u16 {
+        let t = step as f32 / 100.0;
+        let lerp = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t).round() as u8;
+        let c = Color32::from_rgb(
+            lerp(fg.r(), bg.r()),
+            lerp(fg.g(), bg.g()),
+            lerp(fg.b(), bg.b()),
+        );
+        if contrast_ratio(c, bg) < MUTED_MIN_CONTRAST {
+            break;
+        }
+        best = c;
+    }
+    best
+}
+
+fn relative_luminance(c: Color32) -> f32 {
+    let ch = |v: u8| {
+        let s = v as f32 / 255.0;
+        if s <= 0.03928 {
+            s / 12.92
+        } else {
+            ((s + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * ch(c.r()) + 0.7152 * ch(c.g()) + 0.0722 * ch(c.b())
+}
+
+fn contrast_ratio(a: Color32, b: Color32) -> f32 {
+    let (la, lb) = (relative_luminance(a), relative_luminance(b));
+    let (hi, lo) = if la > lb { (la, lb) } else { (lb, la) };
+    (hi + 0.05) / (lo + 0.05)
+}
+
+/// Secondary, dimmed label in the window's readable muted colour.
+fn muted(ui: &mut egui::Ui, text: impl Into<RichText>) -> egui::Response {
+    ui.label(text.into().color(readable_muted()))
+}
+
 
 pub struct DiagnosePanel {
     availability: Option<Availability>,
@@ -304,7 +355,7 @@ impl DiagnosePanel {
                         }
                         // Only relevant once there is something to apply or undo.
                         if live && (matrix_view.is_some() || undo_available) {
-                            ui.weak("Disconnect this profile to apply a change.");
+                            muted(ui, "Disconnect this profile to apply a change.");
                         }
                         if running {
                             card(ui, Color32::from_rgba_unmultiplied(120, 150, 200, 22), None, |ui| {
@@ -349,7 +400,7 @@ impl DiagnosePanel {
                         ui.add_space(4.0);
                         card(ui, Color32::from_rgba_unmultiplied(120, 150, 200, 14), Some(pw::card_edge()), |ui| {
                             ui.label(RichText::new("Auto-setup").strong().size(15.0).color(pw::accent_text()));
-                            ui.weak(
+                            muted(ui, 
                                 "Try other transports, TLS, ports, paths, and MQTT versions on this host. \
                                  Nothing changes until you choose Apply.",
                             );
@@ -385,7 +436,7 @@ impl DiagnosePanel {
                                 }
                             }
                         });
-                        ui.weak(
+                        muted(ui, 
                             "Checks run from this computer. They may not match the network a device uses, \
                              and they do not change the broker.",
                         );
@@ -430,7 +481,7 @@ impl DiagnosePanel {
                                     }
                                 },
                             );
-                            ui.weak(
+                            muted(ui, 
                                 "Passwords, subscriptions, and other settings stay as they are. \
                                  The diagnosis runs again afterwards. Undo is available once.",
                             );
@@ -822,7 +873,7 @@ fn matrix_table(ui: &mut egui::Ui, v: &MatrixView, cert_forced: bool, live: bool
                 ui.horizontal(|ui| {
                     status_dot(ui, if r.ok { "pass" } else { "fail" }, color);
                     ui.label(RichText::new(&r.endpoint).monospace().size(12.5));
-                    ui.weak(format!("MQTT {}", r.mqtt_version));
+                    muted(ui, format!("MQTT {}", r.mqtt_version));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         // Plaintext results cannot be applied when a certificate folder forces TLS.
                         let applicable = r.ok && (r.use_tls || !cert_forced);
@@ -888,7 +939,7 @@ fn stage_row(ui: &mut egui::Ui, s: &StageResult) {
     let (color, fill) = match s.status.as_str() {
         "pass" => (PASS, Color32::from_rgba_unmultiplied(90, 190, 120, 14)),
         "fail" => (FAIL, Color32::from_rgba_unmultiplied(220, 90, 90, 30)),
-        _ => (SKIP, Color32::from_rgba_unmultiplied(150, 150, 150, 8)),
+        _ => (readable_muted(), Color32::from_rgba_unmultiplied(150, 150, 150, 8)),
     };
     let edge = (s.status == "fail").then_some(FAIL);
     card(ui, fill, edge, |ui| {
@@ -896,21 +947,21 @@ fn stage_row(ui: &mut egui::Ui, s: &StageResult) {
             status_dot(ui, &s.status, color);
             ui.label(RichText::new(stage_title(&s.name)).strong().color(
                 if s.status == "skipped" {
-                    SKIP
+                    readable_muted()
                 } else {
                     ui.visuals().text_color()
                 },
             ));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if s.status != "skipped" {
-                    ui.weak(format!("{} ms", s.ms));
+                    muted(ui, format!("{} ms", s.ms));
                 }
             });
         });
         if !s.detail.is_empty() {
             ui.horizontal(|ui| {
                 ui.add_space(26.0);
-                ui.add(egui::Label::new(RichText::new(&s.detail).weak()).wrap());
+                ui.add(egui::Label::new(RichText::new(&s.detail).color(readable_muted())).wrap());
             });
         }
         if !s.hint.is_empty() {
