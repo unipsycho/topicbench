@@ -695,7 +695,10 @@ impl MqttMonitorApp {
     ) {
         if let Some(rect) = profiles_rect {
             side_panel_overlay(ctx, "profiles_front", rect, SideResizeEdge::Right, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| {
+                // Vertical only, and content pinned to the viewport width so an
+                // over-wide row can never shift the whole list horizontally.
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                    ui.set_max_width(ui.available_width());
                     if profiles::draw(
                         ui,
                         &mut self.profiles,

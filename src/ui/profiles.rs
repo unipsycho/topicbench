@@ -113,6 +113,10 @@ fn flush_autosave(_ctx: &egui::Context, profiles: &mut ProfileStore, status: &mu
     }
 }
 
+fn profiles_base_w_id() -> egui::Id {
+    egui::Id::new("profiles_panel_base_w")
+}
+
 /// Collapsible sub-section: clickable header row (arrow + icon + title) over an indented body.
 fn collapsible_section(
     ui: &mut egui::Ui,
@@ -126,8 +130,16 @@ fn collapsible_section(
     let id = ui.make_persistent_id(("profile_section", key));
     let mut state =
         egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, default_open);
-    let (rect, resp) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 28.0), Sense::click());
+    // Width pinned to the panel width captured before any section body ran —
+    // an over-wide row in an open body must not widen the bars below it.
+    let base_w = ui
+        .ctx()
+        .data(|d| d.get_temp::<f32>(profiles_base_w_id()))
+        .unwrap_or(f32::INFINITY);
+    let (rect, resp) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width().min(base_w), 28.0),
+        Sense::click(),
+    );
     let hover_t = ui
         .ctx()
         .animate_bool_with_time(id.with("hover"), resp.hovered(), 0.12);
@@ -179,6 +191,8 @@ fn collapsible_section(
     }
     // Animated open/close (egui eases the body height over `animation_time`).
     state.show_body_unindented(ui, |ui| {
+        // Body must never be wider than the header bar (no sideways drift).
+        ui.set_max_width(rect.width());
         egui::Frame::NONE
             .inner_margin(egui::Margin {
                 left: 6,
@@ -206,6 +220,8 @@ pub fn draw(
     show_password: &mut bool,
 ) -> bool {
     let mut new_clicked = false;
+    let base_w = ui.available_width();
+    ui.ctx().data_mut(|d| d.insert_temp(profiles_base_w_id(), base_w));
     icons::section_header_bar(ui, |ui| {
         icons::section_icon(ui, icons, "profile");
         icons::section_title(ui, "Profiles");
@@ -621,7 +637,11 @@ fn draw_selected(
                 shortcuts::tip("Focus profile editor", "Ctrl+E / F2"),
             );
             let resp = hover_tip::attach(
-                ui.add(egui::TextEdit::singleline(&mut profile.name).id_salt(PROFILE_NAME_ID)),
+                ui.add(
+                    egui::TextEdit::singleline(&mut profile.name)
+                        .id_salt(PROFILE_NAME_ID)
+                        .desired_width(ui.available_width()),
+                ),
                 shortcuts::tip("Focus profile editor", "Ctrl+E / F2"),
             );
             if *request_editor_focus {
@@ -642,7 +662,7 @@ fn draw_selected(
         });
         ui.horizontal(|ui| {
             ui.label("Host");
-            ui.text_edit_singleline(&mut profile.host);
+            ui.add(egui::TextEdit::singleline(&mut profile.host).desired_width(ui.available_width()));
         });
         // Port + MQTT / WebSocket beside it; TLS turns MQTT→MQTTS and WS→WSS.
         ui.horizontal(|ui| {
@@ -670,7 +690,7 @@ fn draw_selected(
                 ui.label("WS path");
                 ui.add(
                     egui::TextEdit::singleline(&mut profile.ws_path)
-                        .desired_width(160.0)
+                        .desired_width(ui.available_width().min(160.0))
                         .hint_text("/mqtt"),
                 );
             });
@@ -709,9 +729,15 @@ fn draw_selected(
         ui.horizontal(|ui| {
             icons::tiny_image(ui, icons, "tls_security");
             ui.label("Certs folder");
+            // Fill what's left after the trailing pick/clear icons — a fixed width
+            // overflowed narrow panels and let the list scroll sideways.
+            let trailing = if profile.certs_dir.trim().is_empty() { 1.0 } else { 2.0 };
+            let edit_w = (ui.available_width()
+                - trailing * (icons::TINY_ICON + 4.0 + ui.spacing().item_spacing.x))
+                .max(40.0);
             ui.add(
                 egui::TextEdit::singleline(&mut profile.certs_dir)
-                    .desired_width(140.0)
+                    .desired_width(edit_w)
                     .hint_text("/path/to/certs"),
             );
             // Off-thread native dialog — avoid Linux Wayland "app hung" ANR.
@@ -778,7 +804,7 @@ fn draw_selected(
         );
         ui.horizontal(|ui| {
             ui.label("Username");
-            ui.text_edit_singleline(&mut profile.username);
+            ui.add(egui::TextEdit::singleline(&mut profile.username).desired_width(ui.available_width()));
         });
         // Password + Show/Hide text toggle (masked by default).
         ui.horizontal(|ui| {
@@ -786,7 +812,7 @@ fn draw_selected(
             ui.add(
                 egui::TextEdit::singleline(&mut profile.password)
                     .password(!*show_password)
-                    .desired_width(160.0),
+                    .desired_width(ui.available_width().min(160.0)),
             );
             let label = if *show_password { "Hide" } else { "Show" };
             if ui
@@ -815,7 +841,7 @@ fn draw_selected(
                 ui.label("Topic");
                 ui.add(
                     egui::TextEdit::singleline(&mut profile.will_topic)
-                        .desired_width(200.0)
+                        .desired_width(ui.available_width().min(200.0))
                         .hint_text("status/topicbench"),
                 );
             });
@@ -823,7 +849,7 @@ fn draw_selected(
                 ui.label("Payload");
                 ui.add(
                     egui::TextEdit::singleline(&mut profile.will_payload)
-                        .desired_width(200.0)
+                        .desired_width(ui.available_width().min(200.0))
                         .hint_text("offline"),
                 );
             });
@@ -911,7 +937,7 @@ fn draw_selected(
         ui.horizontal(|ui| {
             let filter_resp = ui.add(
                 egui::TextEdit::singleline(draft_filter)
-                    .desired_width(160.0)
+                    .desired_width(ui.available_width().min(160.0))
                     .hint_text("topic/#")
                     .font(egui::TextStyle::Monospace),
             );
