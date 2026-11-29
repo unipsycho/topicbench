@@ -373,12 +373,12 @@ pub fn draw(
         };
         ui.label(RichText::new(counts).small().color(CHROME_MUTED()));
         if view.paused {
-            ui.label(RichText::new("· paused").small().color(Color32::from_rgb(220, 180, 80)));
+            ui.label(RichText::new("· paused").small().color(crate::ui::theme::warning(&crate::ui::theme::chrome())));
         } else if view.holding {
             ui.label(
                 RichText::new("· holding while scrolled — scroll to top to resume")
                     .small()
-                    .color(Color32::from_rgb(220, 180, 80)),
+                    .color(crate::ui::theme::warning(&crate::ui::theme::chrome())),
             );
         }
     });

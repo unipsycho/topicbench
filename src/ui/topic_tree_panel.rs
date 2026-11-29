@@ -36,8 +36,11 @@ pub fn dismiss_hover_tips(ctx: &egui::Context) {
 
 /// Soft fill behind the selected tree row (Payload panel target).
 fn select_fill() -> Color32 {
-    Color32::from_rgba_unmultiplied(56, 100, 160, 70)
+    crate::ui::icons::CHROME_ACCENT_SOFT()
 }
+
+/// Row-action glyph visibility at rest (full on row hover / when active).
+const QUIET_ICON_VIS: f32 = 0.32;
 
 #[allow(clippy::too_many_arguments)]
 pub fn draw(
@@ -66,6 +69,10 @@ pub fn draw(
     icons::section_header_bar(ui, |ui| {
         icons::section_icon(ui, icons, "topic_tree");
         icons::section_title(ui, "Topic tree");
+        icons::section_help(
+            ui,
+            "Single-click selects for Payload. Double-click a parent to expand/collapse. Double-click a topic/payload row to fill Publish.",
+        );
         if export_ok {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
@@ -91,18 +98,7 @@ pub fn draw(
     // Topic filter lives under the section header, above broker/tree rows.
     ui.add_space(4.0);
     crate::ui::search_bar::draw(ui, filter, focus_search);
-    ui.add_space(4.0);
-    // Wrap help to whatever width the central column currently has.
-    ui.add(
-        egui::Label::new(
-            RichText::new(
-                "Single-click selects for Payload. Double-click a parent to expand/collapse. Double-click a topic/payload row to fill Publish.",
-            )
-            .weak(),
-        )
-        .wrap(),
-    );
-    ui.add_space(4.0);
+    ui.add_space(6.0);
 
     // Only currently connected brokers — disconnected sessions are cleared on Disconnect.
     // Broker roots follow Profiles list order (profiles.json array / ProfileStore.order).
@@ -656,8 +652,8 @@ fn draw_node(
                     } else {
                         Color32::TRANSPARENT
                     })
-                    .inner_margin(egui::Margin::symmetric(3, 1))
-                    .corner_radius(2.0)
+                    .inner_margin(egui::Margin::symmetric(4, 1))
+                    .corner_radius(crate::ui::theme::radius::CONTROL)
                     .show(ui, |ui| {
                         // Same mono/size/color as Payload topic path + leaf rows
                         // (was Body+.strong — looked larger/heavier than Payload).
@@ -791,25 +787,26 @@ fn revision_count_label(ui: &mut egui::Ui, count: u64) {
     if count == 0 {
         return;
     }
-    let text = format!("#{count}");
-    let font = egui::TextStyle::Small.resolve(ui.style());
-    let color = CHROME_MUTED();
-    let text_w = ui.fonts(|f| f.layout_no_wrap(text.clone(), font.clone(), color).size().x);
-    let pad_r = 5.0_f32; // glyph overhang at content edge
+    let text = format!("{count}");
+    let small = egui::TextStyle::Small.resolve(ui.style());
+    let font = FontId::monospace((small.size * 0.95).max(8.0));
+    let text_w = ui.fonts(|f| f.layout_no_wrap(text.clone(), font.clone(), CHROME_MUTED()).size().x);
+    let pad_r = 5.0_f32; // badge clears the row/content clip
     let pad_l = 4.0_f32;
-    let slot_w = (text_w + pad_l + pad_r).ceil().max(12.0);
+    let badge_w = text_w + 10.0;
+    let slot_w = (badge_w + pad_l + pad_r).ceil().max(16.0);
     let row_h = ui
         .text_style_height(&egui::TextStyle::Small)
         .max(ui.spacing().interact_size.y * 0.45);
     let (rect, response) =
         ui.allocate_exact_size(egui::vec2(slot_w, row_h), egui::Sense::hover());
     let _ = hover_tip::attach_at_pointer(response, "Message count");
-    let galley = ui.fonts(|f| f.layout_no_wrap(text, font, color));
-    let pos = egui::pos2(
-        rect.right() - pad_r - galley.size().x,
-        rect.center().y - galley.size().y * 0.5,
+    icons::paint_count_badge(
+        ui.painter(),
+        egui::pos2(rect.right() - pad_r - badge_w, rect.center().y),
+        &text,
+        font,
     );
-    ui.painter().galley(pos, galley, color);
 }
 
 /// Dense row: `[copy topic][sticky][bookmark?] gray_topic = [copy payload] highlighted… #n`
@@ -855,9 +852,18 @@ fn leaf_row(
 
     // See flash::ITEM_CLIP_CLEAR — not full avail, or right flash/select stroke clips.
     let row_w = (ui.available_width() - flash::ITEM_CLIP_CLEAR).max(32.0);
+    // Hover wash goes *under* the row: reserve the shape slot now, fill it after layout.
+    let hover_bg = ui.painter().add(egui::Shape::Noop);
+    let hover_key = egui::Id::new(("tree-row-hover", profile_id, full_topic));
+    let row_hot = ui.ctx().animate_bool_with_time(
+        hover_key,
+        ui.ctx().data(|d| d.get_temp::<bool>(hover_key).unwrap_or(false)),
+        0.12,
+    );
+    let icon_vis = QUIET_ICON_VIS + (1.0 - QUIET_ICON_VIS) * row_hot;
     let row = egui::Frame::NONE
         .fill(row_fill)
-        .corner_radius(3.0) // fill curve like sticky heading; stroke via paint_inset below
+        .corner_radius(crate::ui::theme::radius::CONTROL) // pill; stroke via paint_inset below
         .show(ui, |ui| {
         ui.set_min_width(row_w);
         ui.horizontal(|ui| {
@@ -867,7 +873,7 @@ fn leaf_row(
 
             // Left: copy-topic + sticky + optional Pro bookmark toggle.
             if icons
-                .tiny_tree(ui, "topic_tags", false, "Copy topic")
+                .tiny_tree_quiet(ui, "topic_tags", false, "Copy topic", icon_vis)
                 .clicked()
             {
                 ui.ctx().copy_text(full_topic.to_string());
@@ -884,7 +890,7 @@ fn leaf_row(
                 "Ctrl+Shift+S",
             );
             if icons
-                .tiny_tree(ui, "sticky_topic", sticky, &sticky_tip)
+                .tiny_tree_quiet(ui, "sticky_topic", sticky, &sticky_tip, icon_vis)
                 .clicked()
             {
                 select_topic(pins, profile_id, profile_name, full_topic);
@@ -943,9 +949,9 @@ fn leaf_row(
                     // No topic-name hover tip — copy-topic button is enough; tip blocked selection.
 
                     if show_copy_payload {
-                        ui.label(RichText::new("=").monospace().color(json_view::C_TOPIC));
+                        ui.label(RichText::new("=").monospace().color(CHROME_MUTED()));
                         if icons
-                            .tiny_tree(ui, "clipboard_checklist", false, "Copy payload")
+                            .tiny_tree_quiet(ui, "clipboard_checklist", false, "Copy payload", icon_vis)
                             .clicked()
                         {
                             let copy = json_view::try_pretty_json(payload)
@@ -962,7 +968,7 @@ fn leaf_row(
                                 .map(|p| p.color())
                                 .unwrap_or(Color32::from_rgb(90, 190, 120))
                         });
-                        let font_size = ui.text_style_height(&egui::TextStyle::Monospace);
+                        let font_size = egui::TextStyle::Monospace.resolve(ui.style()).size;
                         let char_w = ui.fonts(|f| {
                             f.glyph_width(&FontId::monospace(font_size), 'M').max(1.0)
                         });
@@ -970,7 +976,14 @@ fn leaf_row(
                             ((ui.available_width() / char_w).floor() as usize).max(12);
                         let is_complex = json_view::try_pretty_json(payload).is_some();
                         let data_resp = if is_complex {
-                            let job = json_view::payload_preview_job(payload, max_chars, font_size);
+                            let mut job =
+                                json_view::payload_preview_job(payload, max_chars, font_size);
+                            // Preview reads as secondary to the topic name: soften its colors.
+                            let muted = CHROME_MUTED();
+                            for sec in job.sections.iter_mut() {
+                                sec.format.color =
+                                    crate::ui::theme::blend(sec.format.color, muted, 110);
+                            }
                             ui.add(
                                 egui::Label::new(job)
                                     .sense(egui::Sense::click())
@@ -1008,10 +1021,26 @@ fn leaf_row(
     let edge = flash_stroke.or_else(|| {
         selected.then_some(egui::Stroke::new(
             1.0_f32,
-            Color32::from_rgb(70, 130, 190),
+            crate::ui::theme::with_alpha(crate::ui::icons::CHROME_ACCENT_BORDER(), 150),
         ))
     });
     flash::paint_inset(ui, row.response.rect, edge);
+    // Row hover: remember for next frame's quiet-icon fade, and wash the row.
+    let hovered_now = ui.rect_contains_pointer(row.response.rect);
+    ui.ctx().data_mut(|d| d.insert_temp(hover_key, hovered_now));
+    if row_hot > 0.0 && row_fill == Color32::TRANSPARENT {
+        ui.painter().set(
+            hover_bg,
+            egui::Shape::rect_filled(
+                row.response.rect,
+                crate::ui::theme::radius::CONTROL,
+                crate::ui::theme::with_alpha(crate::ui::icons::CHROME_HOVER(), (150.0 * row_hot) as u8),
+            ),
+        );
+    }
+    if hovered_now != (row_hot > 0.5) {
+        ui.ctx().request_repaint();
+    }
 
     // Double-click leaf / payload row → Publish (also select for Payload).
     if dbl {
@@ -1633,7 +1662,7 @@ pub fn draw_import_modal(
 
         if let Some(err) = &state.error {
             ui.add_space(8.0);
-            ui.colored_label(Color32::from_rgb(220, 120, 100), err);
+            ui.colored_label(crate::ui::theme::danger(&crate::ui::theme::chrome()), err);
         }
         if busy {
             ui.add_space(6.0);

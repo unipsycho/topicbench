@@ -46,10 +46,21 @@ pub fn flash_stroke(until: Option<Instant>, now: Instant) -> Option<Stroke> {
     let t = (left / (FLASH_MS as f32 / 1000.0)).clamp(0.0, 1.0);
     // t=1 at pulse start (subtle peak), t→0 over 0.5s — same timing, lower opacity.
     let a = (FLASH_PEAK_ALPHA * t) as u8;
+    let c = crate::ui::theme::success(&crate::ui::theme::chrome());
     Some(Stroke::new(
         1.0_f32,
-        Color32::from_rgba_unmultiplied(80, 200, 120, a),
+        Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), a),
     ))
+}
+
+/// 1 at pulse start → 0 when the flash has faded (for value-text highlights).
+pub fn flash_t(until: Option<Instant>, now: Instant) -> f32 {
+    let Some(until) = until else { return 0.0 };
+    if now >= until {
+        return 0.0;
+    }
+    let left = until.saturating_duration_since(now).as_secs_f32();
+    (left / (FLASH_MS as f32 / 1000.0)).clamp(0.0, 1.0)
 }
 
 /// Draw a 1px flash (or fallback) stroke **inside** `rect` — never expands layout.

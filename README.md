@@ -148,3 +148,5 @@ Settings: `~/.config/topicbench/settings.json`
 ## License
 
 MIT OR Apache-2.0. See [`LICENSE-MIT`](LICENSE-MIT) and [`LICENSE-APACHE`](LICENSE-APACHE).
+
+Bundled fonts are under the SIL Open Font License 1.1: Adwaita Sans (Inter-derived) and JetBrains Mono — see [`assets/fonts/`](assets/fonts/). Icons are [Phosphor](https://phosphoricons.com) (MIT) via the `egui-phosphor` crate.

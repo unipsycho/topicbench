@@ -29,95 +29,66 @@ const GRIP_W: f32 = 16.0;
 /// Id salt for the profile Name field (Ctrl+E / F2 focus).
 pub const PROFILE_NAME_ID: &str = "profile_edit_name";
 
-fn session_status_parts(state: Option<SessionState>) -> (&'static str, Color32, &'static str) {
+fn session_status_parts(state: Option<SessionState>) -> (&'static str, Color32, bool) {
+    let t = crate::ui::theme::chrome();
     match state {
-        Some(SessionState::Connected) => ("Connected", Color32::from_rgb(90, 190, 120), "connect"),
-        Some(SessionState::Connecting) => {
-            ("Connecting", Color32::from_rgb(220, 180, 80), "connection_status")
-        }
-        Some(SessionState::Disconnected) => {
-            ("Disconnected", Color32::from_rgb(180, 110, 110), "disconnect")
-        }
-        None => ("Closed", Color32::from_rgb(140, 145, 155), "disconnect"),
+        Some(SessionState::Connected) => ("Connected", crate::ui::theme::success(&t), false),
+        Some(SessionState::Connecting) => ("Connecting", crate::ui::theme::warning(&t), true),
+        Some(SessionState::Disconnected) => ("Disconnected", crate::ui::theme::danger(&t), false),
+        None => ("Closed", icons::CHROME_MUTED(), false),
     }
 }
 
-/// Paint name + status into `body_rect` with the painter only (no widgets → no click steal).
+/// Paint name + status chip + count badge into `body_rect` with the painter only
+/// (no widgets → no click steal).
 fn paint_profile_row_body(
     ui: &mut egui::Ui,
-    icons: &IconSet,
+    _icons: &IconSet,
     body_rect: egui::Rect,
     name: &str,
     selected: bool,
     state: Option<SessionState>,
     msg_count: u64,
 ) {
-    let (status_label, status_color, icon) = session_status_parts(state);
-    let icon_name = if icons.get(icon).is_some() {
-        icon
-    } else {
-        "connection_status"
-    };
-    // Themed text — hardcoded near-white was unreadable on Latte / light palettes.
-    let name_color = if selected {
-        CHROME_HEADING()
-    } else {
-        CHROME_TEXT()
-    };
-    let fonts = ui.fonts(|f| f.clone());
-    let name_galley = fonts.layout_no_wrap(
+    let (status_label, status_color, in_progress) = session_status_parts(state);
+    let name_color = CHROME_TEXT();
+    let z = icons::font_zoom_factor(ui);
+    let name_galley = ui.painter().layout_no_wrap(
         name.to_owned(),
-        egui::FontId::proportional(14.0),
+        egui::FontId::proportional(14.0 * z),
         name_color,
     );
-    let status_galley = fonts.layout_no_wrap(
-        status_label.to_owned(),
-        egui::FontId::proportional(12.0),
-        status_color,
-    );
-    let count_galley = if msg_count > 0 {
-        Some(fonts.layout_no_wrap(
-            format!("#{msg_count}"),
-            egui::FontId::proportional(14.0),
-            CHROME_TEXT(),
-        ))
-    } else {
-        None
-    };
 
     let mut x = body_rect.left() + 4.0;
     let mid_y = body_rect.center().y;
-    let painter = ui.painter();
+    let painter = ui.painter().with_clip_rect(body_rect.intersect(ui.clip_rect()));
+    let _ = selected;
 
-    // Profile name
     painter.galley(
         egui::pos2(x, mid_y - name_galley.size().y * 0.5),
         name_galley.clone(),
         name_color,
     );
-    x += name_galley.size().x + 6.0;
+    x += name_galley.size().x + 8.0;
 
-    // Status icon (decorative)
-    if let Some(tex) = icons.get(icon_name) {
-        let icon_r = egui::Rect::from_center_size(
-            egui::pos2(x + TINY_ICON * 0.5, mid_y),
-            egui::vec2(TINY_ICON, TINY_ICON),
-        );
-        egui::Image::new(tex)
-            .fit_to_exact_size(egui::vec2(TINY_ICON, TINY_ICON))
-            .paint_at(ui, icon_r);
-        x += TINY_ICON + 4.0;
-    }
-
-    painter.galley(
-        egui::pos2(x, mid_y - status_galley.size().y * 0.5),
-        status_galley.clone(),
+    let pulse = in_progress.then(|| icons::pulse_phase(ui));
+    let chip = icons::paint_status_chip(
+        &painter,
+        egui::pos2(x, mid_y),
+        status_label,
         status_color,
+        egui::FontId::proportional(11.5 * z),
+        pulse,
     );
-    x += status_galley.size().x + 6.0;
+    x = chip.right() + 6.0;
 
-    if let Some(g) = count_galley {
-        painter.galley(egui::pos2(x, mid_y - g.size().y * 0.5), g, name_color);
+    if msg_count > 0 {
+        icons::paint_count_badge(
+            &painter,
+            egui::pos2(x, mid_y),
+            &format!("{msg_count}"),
+            egui::FontId::monospace(11.0 * z),
+        );
     }
 }
 
@@ -157,12 +128,16 @@ fn collapsible_section(
         egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, default_open);
     let (rect, resp) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), 28.0), Sense::click());
-    let fill = if resp.hovered() {
-        CHROME_HOVER()
-    } else {
-        CHROME_SECTION()
-    };
-    ui.painter().rect_filled(rect, 3.0, fill);
+    let hover_t = ui
+        .ctx()
+        .animate_bool_with_time(id.with("hover"), resp.hovered(), 0.12);
+    // Blend opaque colors first, then apply alpha (blend() drops alpha).
+    let fill = crate::ui::theme::with_alpha(
+        crate::ui::theme::blend(CHROME_SECTION(), CHROME_HOVER(), (255.0 * hover_t) as u16),
+        (110.0 + 145.0 * hover_t) as u8,
+    );
+    ui.painter()
+        .rect_filled(rect, crate::ui::theme::radius::CONTROL, fill);
     // Disclosure triangle.
     let c = egui::pos2(rect.left() + 12.0, rect.center().y);
     let pts = if state.is_open() {
@@ -179,31 +154,31 @@ fn collapsible_section(
         ]
     };
     ui.painter()
-        .add(egui::Shape::convex_polygon(pts, CHROME_HEADING(), egui::Stroke::NONE));
+        .add(egui::Shape::convex_polygon(pts, icons::CHROME_MUTED(), egui::Stroke::NONE));
     let mut x = rect.left() + 24.0;
-    if let Some(tex) = icons.get(icon) {
-        let r = egui::Rect::from_center_size(
-            egui::pos2(x + TINY_ICON * 0.5, rect.center().y),
-            egui::vec2(TINY_ICON, TINY_ICON),
-        );
-        egui::Image::new(tex)
-            .fit_to_exact_size(egui::vec2(TINY_ICON, TINY_ICON))
-            .paint_at(ui, r);
-        x += TINY_ICON + 6.0;
-    }
+    let gpx = TINY_ICON * 0.85;
+    icons.paint_glyph(
+        ui,
+        icon,
+        egui::Rect::from_center_size(
+            egui::pos2(x + gpx * 0.5, rect.center().y),
+            egui::vec2(gpx, gpx),
+        ),
+        CHROME_HEADING(),
+    );
+    x += gpx + 8.0;
     ui.painter().text(
         egui::pos2(x, rect.center().y),
         egui::Align2::LEFT_CENTER,
         title,
-        egui::FontId::proportional(15.0),
-        CHROME_HEADING(),
+        egui::FontId::proportional(icons::zoomed_font_size(ui, 14.5)),
+        CHROME_TEXT(),
     );
     if resp.clicked() {
         state.toggle(ui);
     }
-    let open = state.is_open();
-    state.store(ui.ctx());
-    if open {
+    // Animated open/close (egui eases the body height over `animation_time`).
+    state.show_body_unindented(ui, |ui| {
         egui::Frame::NONE
             .inner_margin(egui::Margin {
                 left: 6,
@@ -212,7 +187,7 @@ fn collapsible_section(
                 bottom: 4,
             })
             .show(ui, body);
-    }
+    });
     ui.add_space(4.0);
 }
 
@@ -263,12 +238,33 @@ pub fn draw(
         let msg_count = session.map(|s| s.message_count).unwrap_or(0);
         let flash_until = session.and_then(|s| s.flash_until);
         let name = profile.name.clone();
-        let fill = if selected { row_bg_sel } else { row_bg };
+        let _ = row_bg;
 
         // One layout slot for the row; sub-rects handle grip drag vs body click.
         let (row_rect, drop_response) =
             ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW_H), Sense::hover());
-        ui.painter().rect_filled(row_rect, 2.0, fill);
+        let row_hovered = ui.rect_contains_pointer(row_rect);
+        let hover_t = ui.ctx().animate_bool_with_time(
+            egui::Id::new(("profile_row_hover", id.as_str())),
+            row_hovered,
+            0.12,
+        );
+        let radius = crate::ui::theme::radius::CONTROL as f32;
+        if selected {
+            ui.painter().rect_filled(row_rect, radius, row_bg_sel);
+            // Accent bar on the leading edge marks the active profile.
+            let bar = egui::Rect::from_min_size(
+                row_rect.left_top() + egui::vec2(0.0, 5.0),
+                egui::vec2(3.0, ROW_H - 10.0),
+            );
+            ui.painter().rect_filled(bar, 1.5, CHROME_ACCENT_BORDER());
+        } else if hover_t > 0.0 {
+            ui.painter().rect_filled(
+                row_rect,
+                radius,
+                crate::ui::theme::with_alpha(CHROME_HOVER(), (200.0 * hover_t) as u8),
+            );
+        }
         flash::paint_inset(ui, row_rect, flash::flash_stroke(flash_until, now));
 
         let grip_rect = egui::Rect::from_min_size(
@@ -337,19 +333,28 @@ pub fn draw(
             ),
             "Delete profile",
         );
+        // Trash only appears on row hover (muted), turning red when aimed at.
         if del_resp.hovered() {
-            ui.painter().rect_filled(del_rect, 2.0, CHROME_HOVER());
+            ui.painter().rect_filled(
+                del_rect.shrink2(egui::vec2(0.0, 3.0)),
+                crate::ui::theme::radius::CONTROL,
+                crate::ui::theme::with_alpha(icons.glyph_color("delete_red"), 40),
+            );
         }
-        if let Some(tex) = icons.get("delete_red") {
-            egui::Image::new(tex)
-                .fit_to_exact_size(egui::vec2(TINY_ICON, TINY_ICON))
-                .paint_at(
-                    ui,
-                    egui::Rect::from_center_size(
-                        del_rect.center(),
-                        egui::vec2(TINY_ICON, TINY_ICON),
-                    ),
-                );
+        if hover_t > 0.01 || selected {
+            let base = if del_resp.hovered() {
+                icons.glyph_color("delete_red")
+            } else {
+                icons::CHROME_MUTED()
+            };
+            let a = if selected { hover_t.max(0.45) } else { hover_t };
+            let px = TINY_ICON * 0.8;
+            icons.paint_glyph(
+                ui,
+                "delete_red",
+                egui::Rect::from_center_size(del_rect.center(), egui::vec2(px, px)),
+                crate::ui::theme::with_alpha(base, (255.0 * a) as u8),
+            );
         }
         if del_resp.clicked() {
             request_delete(ctx, id);
@@ -483,7 +488,7 @@ fn draw_delete_confirm(
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 if ui
-                    .button(RichText::new("Delete").color(Color32::from_rgb(230, 110, 110)))
+                    .button(RichText::new("Delete").color(crate::ui::theme::danger(&crate::ui::theme::chrome())))
                     .clicked()
                 {
                     confirm = true;
@@ -750,7 +755,7 @@ fn draw_selected(
                     }
                 }
                 Err(e) => {
-                    ui.colored_label(Color32::from_rgb(220, 140, 100), e);
+                    ui.colored_label(crate::ui::theme::danger(&crate::ui::theme::chrome()), e);
                 }
             }
         }
@@ -839,7 +844,6 @@ fn draw_selected(
         format!("Subscriptions ({})", profile.subscriptions.len())
     };
     collapsible_section(ui, icons, "subscriptions", "subscribe_topic", &sub_title, true, |ui| {
-        ui.weak("Topic filters for this profile (`+` / `#` OK).");
 
         // Topic filters as a Profiles-style list (row strip + centered red trash).
         let mut remove_at: Option<usize> = None;
@@ -905,12 +909,13 @@ fn draw_selected(
         }
 
         ui.horizontal(|ui| {
-            ui.add(
+            let filter_resp = ui.add(
                 egui::TextEdit::singleline(draft_filter)
                     .desired_width(160.0)
                     .hint_text("topic/#")
                     .font(egui::TextStyle::Monospace),
             );
+            let _ = hover_tip::attach(filter_resp, "Topic filter for this profile — `+` / `#` wildcards OK");
             if ui.button("Add").clicked() {
                 let filter = draft_filter.trim().to_string();
                 match subscribe::add_subscription(&mut profile.subscriptions, &filter) {

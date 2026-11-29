@@ -61,6 +61,7 @@ fn main() -> eframe::Result<()> {
         "Topic Bench",
         options,
         Box::new(|cc| {
+            theme::install_fonts(&cc.egui_ctx);
             // Classic until ThemeClient / settings resolve a Pro palette.
             theme::apply_theme(&cc.egui_ctx, &theme::classic());
             Ok(Box::new(app::MqttMonitorApp::new(cc)))

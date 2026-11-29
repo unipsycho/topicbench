@@ -362,6 +362,8 @@ impl eframe::App for MqttMonitorApp {
         if let Some(tc) = self.theme_client.as_mut() {
             tc.pump(ctx);
         }
+        // Re-ink glyph icons if a Pro palette (or Classic) just applied.
+        self.icons.sync_theme(ctx);
         self.run_auto_reconnect(ctx);
 
         // Hyprland ANR = missed xdg_wm_base pings (misc:anr_missed_pings=3).

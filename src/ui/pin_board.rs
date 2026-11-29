@@ -42,6 +42,7 @@ pub fn draw(
     icons::section_header_bar(ui, |ui| {
         icons::section_icon(ui, icons, "sticky_topic");
         icons::section_title(ui, "Sticky topics");
+        icons::section_help(ui, "Grouped by broker. Layout (rows / columns) is in Settings.");
         ui.label(
             RichText::new(match settings.sticky_layout {
                 StickyLayoutMode::Rows => "· rows".into(),
@@ -53,7 +54,6 @@ pub fn draw(
             .weak(),
         );
     });
-    ui.weak("Grouped by broker. Layout (rows / columns) is in Settings.");
     ui.add_space(4.0);
 
     let connected: HashSet<&str> = sessions
@@ -203,7 +203,7 @@ fn draw_broker_heading(ui: &mut egui::Ui, name: &str, accent: Color32) {
         ui.painter().hline(
             line.x_range(),
             y,
-            Stroke::new(1.0_f32, Color32::from_rgb(70, 74, 84)),
+            Stroke::new(1.0_f32, crate::ui::theme::card_stroke(&crate::ui::theme::chrome())),
         );
     });
 }
@@ -243,6 +243,15 @@ fn draw_sticky(
     let mut pending_reorder = None;
     let profile_id = pin.profile_id.clone();
     let topic = pin.topic.clone();
+
+    // Card actions stay quiet until the pointer is on this card (last frame's hover).
+    let hot_key = egui::Id::new(("sticky-hot", key));
+    let card_hot = ui.ctx().animate_bool_with_time(
+        hot_key,
+        ui.ctx().data(|d| d.get_temp::<bool>(hot_key).unwrap_or(false)),
+        0.12,
+    );
+    let icon_vis = 0.35 + 0.65 * card_hot;
 
     // Grip left + card body (Profiles pattern: grip starts drag, body keeps clicks).
     let row = ui.horizontal(|ui| {
@@ -324,7 +333,7 @@ fn draw_sticky(
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = gap;
                             if icons
-                                .tiny(ui, "topic_tags", false, "Copy topic")
+                                .tiny_quiet(ui, "topic_tags", false, "Copy topic", icon_vis)
                                 .clicked()
                             {
                                 copy_topic = true;
@@ -347,7 +356,7 @@ fn draw_sticky(
                                 let before = live.view_mode;
                                 egui::Frame::NONE
                                     .fill(icons::CHROME_COMBO_BG())
-                                    .corner_radius(3.0)
+                                    .corner_radius(crate::ui::theme::radius::CONTROL)
                                     .inner_margin(egui::Margin::symmetric(3, 2))
                                     .show(ui, |ui| {
                                         ui.horizontal(|ui| {
@@ -358,7 +367,7 @@ fn draw_sticky(
                                                 (StickyViewMode::Graph, "line_graph", "Graph"),
                                             ] {
                                                 if icons
-                                                    .tiny(ui, icon, live.view_mode == mode, tip)
+                                                    .tiny_quiet(ui, icon, live.view_mode == mode, tip, icon_vis)
                                                     .clicked()
                                                 {
                                                     live.view_mode = mode;
@@ -368,11 +377,12 @@ fn draw_sticky(
                                             if multi_graph && live.view_mode == StickyViewMode::Graph
                                             {
                                                 if icons
-                                                    .tiny(
+                                                    .tiny_quiet(
                                                         ui,
                                                         "node_graph",
                                                         false,
                                                         "Add to Combined",
+                                                        icon_vis,
                                                     )
                                                     .clicked()
                                                 {
@@ -386,14 +396,21 @@ fn draw_sticky(
                                 }
                             }
                             if pin.message_count > 0 {
-                                ui.label(
-                                    RichText::new(format!("#{}", pin.message_count))
-                                        .small()
-                                        .color(CHROME_MUTED()),
+                                let text = format!("{}", pin.message_count);
+                                let font = egui::FontId::monospace(
+                                    egui::TextStyle::Small.resolve(ui.style()).size.max(8.0),
                                 );
+                                let w = ui.fonts(|f| {
+                                    f.layout_no_wrap(text.clone(), font.clone(), CHROME_MUTED()).size().x
+                                }) + 10.0;
+                                let (r, _) = ui.allocate_exact_size(
+                                    egui::vec2(w, icons::TINY_ICON),
+                                    egui::Sense::hover(),
+                                );
+                                icons::paint_count_badge(ui.painter(), r.left_center(), &text, font);
                             }
                             if icons
-                                .tiny(ui, "clipboard_checklist", false, "Copy payload")
+                                .tiny_quiet(ui, "clipboard_checklist", false, "Copy payload", icon_vis)
                                 .clicked()
                             {
                                 copy_payload = true;
@@ -417,7 +434,7 @@ fn draw_sticky(
                         .allocate_exact_size(egui::vec2(sep_w, height), egui::Sense::hover())
                         .0;
                     ui.painter()
-                        .rect_filled(sep, 0.0, Color32::from_rgb(55, 58, 66));
+                        .rect_filled(sep, 0.0, crate::ui::theme::card_stroke(&crate::ui::theme::chrome()));
 
                     let right_w = ui.available_width().max(min_value_w * 0.5);
                     ui.allocate_ui_with_layout(
@@ -468,6 +485,8 @@ fn draw_sticky(
             });
 
         let row_rect = card.response.rect;
+        let hot_now = ui.rect_contains_pointer(row_rect);
+        ui.ctx().data_mut(|d| d.insert_temp(hot_key, hot_now));
         flash::paint_inset_or(ui, row_rect, flash_stroke, card_stroke);
 
         // Grip in the left padding — drag only; buttons in the body stay clickable.
@@ -598,10 +617,11 @@ fn draw_value_strip(ui: &mut egui::Ui, pin: &StickyTopic, sticky_key: &str, heig
     match DetectedValue::from_payload(&pin.last_payload) {
         DetectedValue::Bool(on) => {
             let label = if on { "true" } else { "false" };
+            let t = crate::ui::theme::chrome();
             let color = if on {
-                Color32::from_rgb(70, 170, 100)
+                crate::ui::theme::success(&t)
             } else {
-                Color32::from_rgb(140, 140, 140)
+                t.muted
             };
             draw_scalar_centered(
                 ui,
@@ -653,6 +673,14 @@ fn draw_graph_strip(ui: &mut egui::Ui, pin: &StickyTopic, height: f32) {
         .collect();
 
     let chart_h = (height - 2.0).max(16.0);
+    let t = crate::ui::theme::chrome();
+    // Fresh values glow in the success hue, easing back to body text.
+    let flash = crate::ui::flash::flash_t(pin.flash_until, std::time::Instant::now());
+    let value_color = crate::ui::theme::blend(
+        t.text,
+        crate::ui::theme::success(&t),
+        (flash * 200.0) as u16,
+    );
     // Value is content-width only; sparkline takes the remaining strip.
     ui.with_layout(egui::Layout::left_to_right(Align::Center), |ui| {
         ui.set_min_height(chart_h);
@@ -662,9 +690,9 @@ fn draw_graph_strip(ui: &mut egui::Ui, pin: &StickyTopic, height: f32) {
             DetectedValue::Bool(on) => {
                 let label = if on { "true" } else { "false" };
                 let color = if on {
-                    Color32::from_rgb(70, 170, 100)
+                    crate::ui::theme::success(&t)
                 } else {
-                    Color32::from_rgb(140, 140, 140)
+                    t.muted
                 };
                 ui.label(RichText::new(label).size(22.0).strong().color(color));
             }
@@ -673,7 +701,8 @@ fn draw_graph_strip(ui: &mut egui::Ui, pin: &StickyTopic, height: f32) {
                     RichText::new(format!("{n}"))
                         .size(22.0)
                         .strong()
-                        .monospace(),
+                        .monospace()
+                        .color(value_color),
                 );
             }
             DetectedValue::Text(_) => {
@@ -682,7 +711,8 @@ fn draw_graph_strip(ui: &mut egui::Ui, pin: &StickyTopic, height: f32) {
                         RichText::new(format!("{v}"))
                             .size(22.0)
                             .strong()
-                            .monospace(),
+                            .monospace()
+                            .color(value_color),
                     );
                 }
             }
@@ -692,7 +722,14 @@ fn draw_graph_strip(ui: &mut egui::Ui, pin: &StickyTopic, height: f32) {
         let (rect, response) =
             ui.allocate_exact_size(egui::vec2(chart_w, chart_h), egui::Sense::hover());
         let painter = ui.painter_at(rect);
-        painter.rect_filled(rect, 2.0, ui.visuals().extreme_bg_color);
+        painter.rect_filled(
+            rect,
+            crate::ui::theme::radius::CONTROL,
+            crate::ui::theme::with_alpha(ui.visuals().extreme_bg_color, 110),
+        );
+        let line_c = crate::ui::theme::success(&t);
+        // Leave headroom so the stroke and end dot are never clipped.
+        let plot = rect.shrink2(egui::vec2(4.0, 4.0));
 
         if !numeric.is_empty() {
             let min_v = numeric.iter().map(|(_, v)| *v).fold(f64::INFINITY, f64::min);
@@ -704,25 +741,40 @@ fn draw_graph_strip(ui: &mut egui::Ui, pin: &StickyTopic, height: f32) {
             let n = samples.len().max(1) as f32;
             let mut points = Vec::with_capacity(numeric.len());
             for (i, v) in &numeric {
-                let x = rect.left() + (*i / (n - 1.0).max(1.0)) * rect.width();
-                let y = rect.bottom() - (((*v - min_v) / span) as f32) * rect.height();
+                let x = plot.left() + (*i / (n - 1.0).max(1.0)) * plot.width();
+                let y = plot.bottom() - (((*v - min_v) / span) as f32) * plot.height();
                 points.push(Pos2::new(x, y));
             }
             if points.len() >= 2 {
-                painter.add(egui::Shape::line(
-                    points,
-                    Stroke::new(1.5_f32, Color32::from_rgb(80, 180, 120)),
-                ));
+                // Soft gradient under the line: line hue at the curve → clear at the floor.
+                let mut mesh = egui::Mesh::default();
+                let top = crate::ui::theme::with_alpha(line_c, 60);
+                let floor = crate::ui::theme::with_alpha(line_c, 0);
+                for p in &points {
+                    mesh.colored_vertex(*p, top);
+                    mesh.colored_vertex(Pos2::new(p.x, rect.bottom()), floor);
+                }
+                for k in 0..(points.len() as u32 - 1) {
+                    let a = k * 2;
+                    mesh.add_triangle(a, a + 1, a + 2);
+                    mesh.add_triangle(a + 1, a + 3, a + 2);
+                }
+                painter.add(egui::Shape::mesh(mesh));
+                let last = *points.last().unwrap();
+                painter.add(egui::Shape::line(points, Stroke::new(1.25_f32, line_c)));
+                // Latest-value marker with a faint halo.
+                painter.circle_filled(last, 5.0, crate::ui::theme::with_alpha(line_c, 50));
+                painter.circle_filled(last, 2.6, line_c);
             } else if let Some(p) = points.first() {
-                painter.circle_filled(*p, 3.0, Color32::from_rgb(80, 180, 120));
+                painter.circle_filled(*p, 3.0, line_c);
             }
             response.on_hover_text(format!("min={min_v:.3}  max={max_v:.3}"));
         } else {
             let n = samples.len().max(1) as f32;
             for (i, _) in samples.iter().enumerate() {
-                let x = rect.left() + (i as f32 / (n - 1.0).max(1.0)) * rect.width();
+                let x = plot.left() + (i as f32 / (n - 1.0).max(1.0)) * plot.width();
                 let y = rect.center().y;
-                painter.circle_filled(Pos2::new(x, y), 2.5, Color32::from_rgb(100, 160, 220));
+                painter.circle_filled(Pos2::new(x, y), 2.5, t.accent_border);
             }
             response.on_hover_text(format!("{} arrivals", samples.len()));
         }
@@ -748,10 +800,11 @@ pub fn draw_value_payload(
         DetectedValue::Bool(on) => {
             ui.label(RichText::new("Boolean").small().weak());
             let label = if on { "true" } else { "false" };
+            let t = crate::ui::theme::chrome();
             let color = if on {
-                Color32::from_rgb(70, 170, 100)
+                crate::ui::theme::success(&t)
             } else {
-                Color32::from_rgb(140, 140, 140)
+                t.muted
             };
             ui.label(RichText::new(label).heading().color(color).strong());
         }
@@ -838,16 +891,17 @@ fn draw_gauge(
     // Fill up to value.
     let mut fill = track;
     fill.set_width((track.width() * frac).max(2.0));
-    painter.rect_filled(fill, 3.0, Color32::from_rgb(80, 160, 200));
+    let t = crate::ui::theme::chrome();
+    painter.rect_filled(fill, 3.0, t.accent_border);
 
     // Thumb (read-only).
     let cx = track.left() + track.width() * frac;
     let cy = track.center().y;
-    painter.circle_filled(egui::pos2(cx, cy), 5.0, Color32::from_rgb(200, 220, 240));
+    painter.circle_filled(egui::pos2(cx, cy), 5.0, crate::ui::theme::blend(t.accent_border, Color32::WHITE, 170));
     painter.circle_stroke(
         egui::pos2(cx, cy),
         5.0,
-        Stroke::new(1.0_f32, Color32::from_rgb(60, 120, 160)),
+        Stroke::new(1.0_f32, t.accent_border),
     );
 
     // Low / high scale labels under the track.

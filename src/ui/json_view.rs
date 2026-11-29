@@ -6,15 +6,28 @@ use eframe::epaint::text::{LayoutJob, LayoutSection};
 use std::hash::Hash;
 
 /// Keys / structure punctuation on dark chrome.
-const C_KEY: Color32 = Color32::from_rgb(140, 190, 255);
-const C_STRING: Color32 = Color32::from_rgb(180, 220, 150);
-const C_NUMBER: Color32 = Color32::from_rgb(230, 190, 120);
-const C_BOOL: Color32 = Color32::from_rgb(120, 200, 230);
-const C_NULL: Color32 = Color32::from_rgb(150, 150, 160);
-const C_PUNCT: Color32 = Color32::from_rgb(170, 176, 188);
-const C_DEFAULT: Color32 = Color32::from_rgb(220, 222, 228);
-/// Classic dark-chrome topic gray (fallback when tokens unavailable).
-pub const C_TOPIC: Color32 = Color32::from_rgb(190, 196, 208);
+/// JSON syntax colors — dark set for charcoal palettes, Latte-like ink for light ones.
+macro_rules! json_color {
+    ($name:ident, $dark:expr, $light:expr) => {
+        #[allow(non_snake_case)]
+        fn $name() -> Color32 {
+            if chrome_is_light() {
+                Color32::from_rgb($light.0, $light.1, $light.2)
+            } else {
+                Color32::from_rgb($dark.0, $dark.1, $dark.2)
+            }
+        }
+    };
+}
+json_color!(C_KEY, (140, 190, 255), (30, 102, 245));
+json_color!(C_STRING, (180, 220, 150), (56, 140, 38));
+json_color!(C_NUMBER, (230, 190, 120), (196, 92, 10));
+json_color!(C_BOOL, (120, 200, 230), (20, 136, 150));
+json_color!(C_NULL, (150, 150, 160), (130, 134, 150));
+json_color!(C_PUNCT, (170, 176, 188), (100, 104, 124));
+json_color!(C_DEFAULT, (220, 222, 228), (60, 63, 88));
+json_color!(SEARCH_HIT_BG, (70, 65, 35), (250, 232, 160));
+json_color!(SEARCH_CURRENT_BG, (120, 100, 40), (245, 200, 96));
 
 /// Topic-path gray from active chrome — darker on Latte for contrast.
 pub fn topic_path_color() -> Color32 {
@@ -117,7 +130,7 @@ pub fn payload_preview_job(payload: &str, max_chars: usize, font_size: f32) -> L
 /// Draw pretty JSON left-aligned with syntax colors. `id_salt` must be unique per row.
 /// `max_height`: `None` fills available height (Payload panel); sticky cards pass a cap.
 pub fn draw_pretty(ui: &mut egui::Ui, pretty: &str, id_salt: impl Hash, max_height: Option<f32>) {
-    let font_size = ui.text_style_height(&egui::TextStyle::Monospace);
+    let font_size = egui::TextStyle::Monospace.resolve(ui.style()).size;
     let height = max_height.unwrap_or_else(|| ui.available_height().max(80.0));
     ui.with_layout(Layout::top_down(Align::LEFT), |ui| {
         ui.label(egui::RichText::new("JSON").small().weak());
@@ -153,7 +166,7 @@ pub fn hover_payload(ui: &mut egui::Ui, payload: &str, id_salt: impl Hash) {
 /// Payload body for an outer ScrollArea (no nested scroll — used by tree hover popup).
 pub fn hover_payload_body(ui: &mut egui::Ui, payload: &str) {
     if let Some(pretty) = try_pretty_json(payload) {
-        let font_size = ui.text_style_height(&egui::TextStyle::Monospace);
+        let font_size = egui::TextStyle::Monospace.resolve(ui.style()).size;
         ui.label(egui::RichText::new("JSON").small().weak());
         ui.set_max_width(ui.available_width());
         let job = highlight_job(&pretty, font_size);
@@ -190,7 +203,7 @@ pub fn plain_mono_job(src: &str, font_size: f32) -> LayoutJob {
         halign: Align::LEFT,
         ..Default::default()
     };
-    push(&mut job, 0, src.len(), C_DEFAULT, font);
+    push(&mut job, 0, src.len(), C_DEFAULT(), font);
     job
 }
 
@@ -207,7 +220,7 @@ fn highlight_range(job: &mut LayoutJob, text: &str, from: usize, to: usize, font
             while i < to && bytes[i].is_ascii_whitespace() {
                 i += 1;
             }
-            push(job, start, i, C_DEFAULT, font.clone());
+            push(job, start, i, C_DEFAULT(), font.clone());
             continue;
         }
 
@@ -230,9 +243,9 @@ fn highlight_range(job: &mut LayoutJob, text: &str, from: usize, to: usize, font
                 j += 1;
             }
             let color = if j < to && bytes[j] == b':' {
-                C_KEY
+                C_KEY()
             } else {
-                C_STRING
+                C_STRING()
             };
             push(job, start, i, color, font.clone());
             continue;
@@ -240,7 +253,7 @@ fn highlight_range(job: &mut LayoutJob, text: &str, from: usize, to: usize, font
 
         if matches!(b, b'{' | b'}' | b'[' | b']' | b':' | b',') {
             i += 1;
-            push(job, start, i, C_PUNCT, font.clone());
+            push(job, start, i, C_PUNCT(), font.clone());
             continue;
         }
 
@@ -252,7 +265,7 @@ fn highlight_range(job: &mut LayoutJob, text: &str, from: usize, to: usize, font
             {
                 i += 1;
             }
-            push(job, start, i, C_NUMBER, font.clone());
+            push(job, start, i, C_NUMBER(), font.clone());
             continue;
         }
 
@@ -262,16 +275,16 @@ fn highlight_range(job: &mut LayoutJob, text: &str, from: usize, to: usize, font
             }
             let word = &text[start..i];
             let color = match word {
-                "true" | "false" => C_BOOL,
-                "null" => C_NULL,
-                _ => C_DEFAULT,
+                "true" | "false" => C_BOOL(),
+                "null" => C_NULL(),
+                _ => C_DEFAULT(),
             };
             push(job, start, i, color, font.clone());
             continue;
         }
 
         i += 1;
-        push(job, start, i, C_DEFAULT, font.clone());
+        push(job, start, i, C_DEFAULT(), font.clone());
     }
 }
 
@@ -304,8 +317,6 @@ fn push_bg(
 }
 
 /// Soft / strong search span backgrounds (Payload find).
-const SEARCH_HIT_BG: Color32 = Color32::from_rgb(70, 65, 35);
-const SEARCH_CURRENT_BG: Color32 = Color32::from_rgb(120, 100, 40);
 
 /// One pretty-JSON / Value line with optional change + search backgrounds.
 /// Ranges are byte offsets relative to `line`. Search wins over change highlight.
@@ -345,7 +356,7 @@ pub fn plain_line_job_with_search(
         halign: Align::LEFT,
         ..Default::default()
     };
-    push(&mut job, 0, line.len(), C_DEFAULT, font);
+    push(&mut job, 0, line.len(), C_DEFAULT(), font);
     apply_span_backgrounds(&mut job, line.len(), hits, current, change_hits, change_bg);
     job
 }
@@ -385,9 +396,9 @@ fn apply_span_backgrounds(
             }
             let mut fmt = sec.format.clone();
             if current.is_some_and(|(cs, ce)| a < ce && b > cs) {
-                fmt.background = SEARCH_CURRENT_BG;
+                fmt.background = SEARCH_CURRENT_BG();
             } else if hits.iter().any(|&(hs, he)| a < he && b > hs) {
-                fmt.background = SEARCH_HIT_BG;
+                fmt.background = SEARCH_HIT_BG();
             } else if change_bg.a() > 0
                 && change_hits.iter().any(|&(hs, he)| a < he && b > hs)
             {

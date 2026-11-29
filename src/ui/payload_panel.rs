@@ -201,9 +201,9 @@ pub fn draw(
     icons::section_header_bar(ui, |ui| {
         icons::section_icon(ui, icons, "json_payload");
         icons::section_title(ui, "Payload");
+        icons::section_help(ui, "Live Value view for the selected topic.");
     });
 
-    ui.label("Live Value view for the selected topic.");
     ui.add_space(4.0);
 
     let Some((profile_id, profile_name, topic)) = pins.last_tree_focus.clone() else {
@@ -580,7 +580,7 @@ fn draw_topic_body(
             });
             if !search.view_hex && !show_utf8 {
                 ui.colored_label(
-                    Color32::from_rgb(220, 140, 100),
+                    crate::ui::theme::danger(&crate::ui::theme::chrome()),
                     "Binary payload — switch to Hex for raw bytes.",
                 );
             }
@@ -816,7 +816,7 @@ fn draw_payload_scrub_controls(
             ui.label(
                 RichText::new("Live")
                     .small()
-                    .color(Color32::from_rgb(90, 180, 110)),
+                    .color(crate::ui::theme::success(&crate::ui::theme::chrome())),
             );
         } else if ui
             .add(egui::Button::new(
@@ -1035,7 +1035,7 @@ fn draw_searchable_body(
     }
 
     let height = ui.available_height().max(80.0);
-    let font_size = ui.text_style_height(&egui::TextStyle::Monospace);
+    let font_size = egui::TextStyle::Monospace.resolve(ui.style()).size;
     let lines: Vec<&str> = display.split('\n').collect();
     // Per-line JSON field path when the leaf is number/bool (graphable).
     let graph_paths: Vec<Option<String>> = if is_json {
@@ -1286,15 +1286,23 @@ fn payload_graph_pin(
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let response = hover_tip::attach(response, tip);
     if response.hovered() {
-        ui.painter()
-            .rect_filled(rect, 2.0, icons::CHROME_HOVER());
+        ui.painter().rect_filled(
+            rect,
+            crate::ui::theme::radius::CONTROL,
+            icons::CHROME_HOVER(),
+        );
     }
-    if let Some(tex) = icons.get(icon) {
-        egui::Image::new(tex)
-            .fit_to_exact_size(size)
-            .maintain_aspect_ratio(true)
-            .paint_at(ui, egui::Rect::from_center_size(rect.center(), size));
-    }
+    // Quiet until the pointer is on this JSON line (same row band, inside the panel).
+    let row_hot = ui.ctx().pointer_hover_pos().is_some_and(|p| {
+        p.y >= rect.top() && p.y < rect.bottom() && ui.clip_rect().contains(p)
+    });
+    let vis = ui
+        .ctx()
+        .animate_bool_with_time(response.id.with("row_vis"), row_hot, 0.12);
+    let floor = if icons::chrome_is_light() { 0.75 } else { 0.28 };
+    let alpha = (floor + (1.0 - floor) * vis) * 255.0;
+    let color = crate::ui::theme::with_alpha(icons.glyph_color(icon), alpha as u8);
+    icons.paint_glyph(ui, icon, egui::Rect::from_center_size(rect.center(), size), color);
     response
 }
 

@@ -12,7 +12,6 @@ use std::sync::Arc;
 
 /// Warning chrome when intended JSON is invalid.
 const WARN_BORDER: Color32 = Color32::from_rgb(210, 140, 50);
-const WARN_BG: Color32 = Color32::from_rgb(55, 42, 28);
 
 pub fn draw(
     ui: &mut egui::Ui,
@@ -26,8 +25,11 @@ pub fn draw(
     icons::section_header_bar(ui, |ui| {
         icons::section_icon(ui, icons, "publish_message");
         icons::section_title(ui, "Publish");
+        icons::section_help(
+            ui,
+            "Send to a topic on a connected broker. Double-click a topic or payload row in the tree to populate.",
+        );
     });
-    ui.label("Send to a topic on a connected broker. Double-click to populate.");
     ui.add_space(4.0);
 
     let connected: Vec<(String, String)> = sessions
@@ -206,11 +208,14 @@ pub fn draw(
     // Match Profiles “Edit” subsection chrome.
     icons::section_header_bar(ui, |ui| {
         icons::section_title(ui, "Recent");
+        icons::section_help(
+            ui,
+            &format!(
+                "Last {} publishes — click to restore form.",
+                crate::mqtt::publish::RECENT_CAP
+            ),
+        );
     });
-    ui.weak(format!(
-        "Last {} publishes — click to restore form.",
-        crate::mqtt::publish::RECENT_CAP
-    ));
 
     if history.recent.is_empty() {
         ui.weak("No recent publishes yet.");
@@ -269,7 +274,7 @@ const PAYLOAD_MIN_H: f32 = 120.0;
 /// Editable multiline payload with JSON syntax highlight + invalid warning frame.
 /// Cap height to leftover panel space (minus reserve for controls/Recent) and scroll inside.
 fn draw_payload_editor(ui: &mut egui::Ui, payload: &mut String, json_invalid: bool) {
-    let font_size = ui.text_style_height(&egui::TextStyle::Monospace);
+    let font_size = egui::TextStyle::Monospace.resolve(ui.style()).size;
     let mut layouter = |ui: &egui::Ui, text: &str, wrap_width: f32| -> Arc<egui::Galley> {
         let mut job = if json_view::looks_like_json(text) {
             json_view::highlight_job(text, font_size)
@@ -282,7 +287,7 @@ fn draw_payload_editor(ui: &mut egui::Ui, payload: &mut String, json_invalid: bo
 
     let frame = if json_invalid {
         egui::Frame::NONE
-            .fill(WARN_BG)
+            .fill(crate::ui::theme::with_alpha(WARN_BORDER, 36))
             .stroke(Stroke::new(1.5_f32, WARN_BORDER))
             .inner_margin(egui::Margin::same(4))
             .corner_radius(4.0)
@@ -325,7 +330,8 @@ fn recent_row_job(ui: &egui::Ui, entry: &RecentPublish, accent: Color32) -> Layo
     let mono = ui.style().text_styles[&egui::TextStyle::Monospace].clone();
     let muted = ui.visuals().weak_text_color();
     // Bright topic — stands out vs muted qos/payload (tree C_TOPIC is too quiet here).
-    const TOPIC: Color32 = Color32::from_rgb(210, 225, 255);
+    #[allow(non_snake_case)]
+    let TOPIC: Color32 = crate::ui::icons::CHROME_TEXT();
     let mut job = LayoutJob::default();
     job.append(
         broker,

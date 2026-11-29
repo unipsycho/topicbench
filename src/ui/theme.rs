@@ -141,16 +141,191 @@ pub fn apply_theme(ctx: &egui::Context, tokens: &ChromeTokens) {
             tokens.muted.b().saturating_add(20).min(255),
         )
     } else {
-        Color32::from_rgb(88, 92, 104)
+        mix(t_bg_lift(tokens), tokens.muted, 40)
     };
     apply_selector_widget_visuals(&mut visuals, tokens);
     apply_control_accent_visuals(&mut visuals, tokens);
+    apply_shape_visuals(&mut visuals, tokens);
     ctx.set_visuals(visuals);
-    // Slightly wider than egui's 5px default — easier to grab beside Middle overlays.
     ctx.style_mut(|s| {
+        // Slightly wider than egui's 5px default — easier to grab beside Middle overlays.
         s.interaction.resize_grab_radius_side = s.interaction.resize_grab_radius_side.max(8.0);
+        apply_spacing(&mut s.spacing);
+        // Ease collapsing sections / hover fades a touch longer than egui's 1/12 s.
+        s.animation_time = 0.14;
     });
 }
+
+/// Shared corner-radius scale — small controls, cards, floating windows.
+pub mod radius {
+    /// Buttons, text edits, combo boxes, chips.
+    pub const CONTROL: u8 = 4;
+    /// Panel cards (Profiles / Topic tree / Payload / …) and section headers.
+    pub const CARD: u8 = 6;
+    /// Modals, pop-out windows, menus.
+    pub const WINDOW: u8 = 10;
+}
+
+/// Global spacing: a little more breathing room than egui defaults without
+/// changing the row heights the topic tree / traffic list are tuned for.
+pub fn apply_spacing(sp: &mut egui::style::Spacing) {
+    sp.item_spacing = egui::vec2(8.0, 4.0);
+    sp.button_padding = egui::vec2(7.0, 3.0);
+    sp.interact_size.y = sp.interact_size.y.max(20.0);
+    sp.menu_margin = egui::Margin::same(6);
+    sp.window_margin = egui::Margin::same(10);
+    sp.combo_width = sp.combo_width.max(110.0);
+    sp.icon_spacing = 6.0;
+    sp.scroll.bar_width = 8.0;
+    sp.scroll.floating_width = 6.0;
+}
+
+/// Rounded corners + soft shadows for every widget / window, from one scale.
+pub fn apply_shape_visuals(visuals: &mut Visuals, t: &ChromeTokens) {
+    let ctl = egui::CornerRadius::same(radius::CONTROL);
+    for w in [
+        &mut visuals.widgets.noninteractive,
+        &mut visuals.widgets.inactive,
+        &mut visuals.widgets.hovered,
+        &mut visuals.widgets.active,
+        &mut visuals.widgets.open,
+    ] {
+        w.corner_radius = ctl;
+        // egui grows hovered/active widgets by 1px — reads as jitter on dense rows.
+        w.expansion = 0.0;
+    }
+    visuals.window_corner_radius = egui::CornerRadius::same(radius::WINDOW);
+    visuals.menu_corner_radius = egui::CornerRadius::same(radius::CARD);
+    visuals.window_stroke = Stroke::new(1.0_f32, card_stroke(t));
+    let shadow_a = if t.is_light { 28 } else { 90 };
+    visuals.window_shadow = egui::Shadow {
+        offset: [0, 6],
+        blur: 22,
+        spread: 0,
+        color: Color32::from_black_alpha(shadow_a),
+    };
+    visuals.popup_shadow = egui::Shadow {
+        offset: [0, 3],
+        blur: 12,
+        spread: 0,
+        color: Color32::from_black_alpha(shadow_a),
+    };
+    visuals.striped = false;
+    visuals.indent_has_left_vline = true;
+    visuals.collapsing_header_frame = false;
+    visuals.hyperlink_color = t.accent_border;
+    visuals.warn_fg_color = warning(t);
+    visuals.error_fg_color = danger(t);
+    visuals.text_cursor.stroke = Stroke::new(2.0_f32, t.accent_border);
+}
+
+// ── Derived roles ────────────────────────────────────────────────────────────
+// Computed from the wire tokens so Pro palettes (JSON) get them for free.
+
+/// Raised panel-card fill — one step above `bg`, below `row`.
+pub fn card_fill(t: &ChromeTokens) -> Color32 {
+    if t.is_light {
+        mix(t.bg, Color32::WHITE, 150)
+    } else {
+        mix(t.bg, t.row, 165)
+    }
+}
+
+/// Faint 1px card / window outline.
+pub fn card_stroke(t: &ChromeTokens) -> Color32 {
+    mix(card_fill(t), t.sep, if t.is_light { 150 } else { 135 })
+}
+
+/// Monochrome icon ink — a little quieter than body text.
+pub fn icon_ink(t: &ChromeTokens) -> Color32 {
+    mix(t.text, t.muted, 110)
+}
+
+/// Positive status (connected, running).
+pub fn success(t: &ChromeTokens) -> Color32 {
+    if t.is_light {
+        Color32::from_rgb(40, 140, 72)
+    } else {
+        Color32::from_rgb(98, 196, 128)
+    }
+}
+
+/// In-progress / attention status (connecting, reconnecting).
+pub fn warning(t: &ChromeTokens) -> Color32 {
+    if t.is_light {
+        Color32::from_rgb(196, 120, 20)
+    } else {
+        Color32::from_rgb(232, 176, 82)
+    }
+}
+
+/// Destructive actions and errors.
+pub fn danger(t: &ChromeTokens) -> Color32 {
+    if t.is_light {
+        Color32::from_rgb(200, 56, 64)
+    } else {
+        Color32::from_rgb(236, 104, 104)
+    }
+}
+
+/// Disabled foreground (captions / glyph tint) for the active palette.
+pub fn disabled(t: &ChromeTokens) -> Color32 {
+    mix(t.muted, t.bg, 120)
+}
+
+/// Linear blend `a → b` by `t/255` (public for panels that need one-off tints).
+pub fn blend(a: Color32, b: Color32, t: u16) -> Color32 {
+    mix(a, b, t)
+}
+
+/// Same color at the given alpha (0–255), premultiplied for egui.
+pub fn with_alpha(c: Color32, a: u8) -> Color32 {
+    Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), a)
+}
+
+// ── Fonts ────────────────────────────────────────────────────────────────────
+
+/// UI font: Adwaita Sans (Inter-derived, SIL OFL) + JetBrains Mono for payloads.
+/// egui's bundled fonts stay as fallbacks (emoji, symbols), Phosphor last for
+/// inline icon glyphs (`egui_phosphor::regular::*`).
+pub fn install_fonts(ctx: &egui::Context) {
+    use egui::{FontData, FontDefinitions, FontFamily};
+    let mut fonts = FontDefinitions::default();
+    fonts.font_data.insert(
+        "tb-sans".into(),
+        std::sync::Arc::new(FontData::from_static(include_bytes!(
+            "../../assets/fonts/AdwaitaSans-Regular.ttf"
+        ))),
+    );
+    fonts.font_data.insert(
+        "tb-mono".into(),
+        std::sync::Arc::new(FontData::from_static(include_bytes!(
+            "../../assets/fonts/JetBrainsMono-Regular.ttf"
+        ))),
+    );
+    fonts.font_data.insert(
+        "phosphor".into(),
+        std::sync::Arc::new(egui_phosphor::Variant::Regular.font_data()),
+    );
+    // Phosphor right after the primary face: its glyphs live in the Private Use
+    // Area, which egui's bundled emoji-icon-font also claims.
+    if let Some(list) = fonts.families.get_mut(&FontFamily::Proportional) {
+        list.insert(0, "tb-sans".into());
+        list.insert(1, "phosphor".into());
+    }
+    if let Some(list) = fonts.families.get_mut(&FontFamily::Monospace) {
+        list.insert(0, "tb-mono".into());
+        list.insert(1, "phosphor".into());
+    }
+    // Dedicated family so icon glyphs never resolve through another face's PUA.
+    fonts
+        .families
+        .insert(FontFamily::Name(ICON_FAMILY.into()), vec!["phosphor".into()]);
+    ctx.set_fonts(fonts);
+}
+
+/// Font family holding only Phosphor — use with `egui_phosphor::regular::*` glyphs.
+pub const ICON_FAMILY: &str = "phosphor-icons";
 
 /// ComboBox / default egui button fills from active chrome roles.
 pub fn apply_selector_widget_visuals(visuals: &mut Visuals, t: &ChromeTokens) {
@@ -205,6 +380,11 @@ pub fn apply_control_accent_visuals(visuals: &mut Visuals, t: &ChromeTokens) {
     visuals.selection.bg_fill = active;
     visuals.selection.stroke = Stroke::new(1.0_f32, t.accent_border);
     visuals.slider_trailing_fill = true;
+}
+
+/// Dark-theme well behind `.weak()` labels — lifted from `section`.
+fn t_bg_lift(t: &ChromeTokens) -> Color32 {
+    mix(t.section, t.sep, 160)
 }
 
 fn mix(a: Color32, b: Color32, t: u16) -> Color32 {

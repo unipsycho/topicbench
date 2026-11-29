@@ -451,10 +451,11 @@ impl MqttMonitorApp {
             format!("{connected} brokers connected")
         };
         let msgs = self.sessions.traffic_stats.format_msgs_per_min();
-        let broker_green = Color32::from_rgb(90, 190, 120);
+        let broker_green = crate::ui::theme::success(&crate::ui::theme::chrome());
 
         ui.horizontal_centered(|ui| {
-            ui.label(RichText::new(broker_label).color(broker_green));
+            let chip_color = if connected == 0 { CHROME_MUTED() } else { broker_green };
+            crate::ui::icons::status_chip(ui, &broker_label, chip_color, None);
             ui.add_space(8.0);
             ui.label(RichText::new("·").color(CHROME_MUTED()));
             ui.add_space(8.0);
@@ -548,7 +549,7 @@ impl MqttMonitorApp {
             .frame(
                 egui::Frame::NONE
                     .fill(CHROME_BG())
-                    .inner_margin(egui::Margin::symmetric(8, 2)),
+                    .inner_margin(egui::Margin { left: 4, right: 4, top: 4, bottom: 2 }),
             )
             .show(ctx, |ui| {
                 // Clip to central panel only (not full screen → no ribbon bleed).
@@ -577,7 +578,7 @@ impl MqttMonitorApp {
                                 .and_then(|id| self.profiles.profiles.get(id))
                                 .map(|p| p.color())
                                 .unwrap_or_else(crate::ui::json_view::topic_path_color);
-                            traffic_panel::draw(
+                            crate::ui::icons::panel_card(ui, |ui| traffic_panel::draw(
                                 ui,
                                 &mut self.sessions,
                                 &self.profiles.selected_id,
@@ -587,13 +588,11 @@ impl MqttMonitorApp {
                                 &mut self.traffic_view,
                                 &mut traffic_h,
                                 &mut self.status,
-                            );
+                            ));
                             if (traffic_h - self.settings.live_traffic_height).abs() > 0.5 {
                                 self.settings.live_traffic_height = traffic_h;
                                 let _ = self.settings.save();
                             }
-                            ui.add_space(8.0);
-                            ui.separator();
                             ui.add_space(8.0);
                         }
 
@@ -603,7 +602,7 @@ impl MqttMonitorApp {
                                 crate::pro::has(crate::pro::Entitlement::Simulation);
                             let was_open = self.simulation_open;
                             let was_float = self.simulation_floating;
-                            simulation_panel::draw_docked(
+                            crate::ui::icons::panel_card(ui, |ui| simulation_panel::draw_docked(
                                 ui,
                                 &mut self.simulation_open,
                                 &mut self.simulation_floating,
@@ -613,19 +612,17 @@ impl MqttMonitorApp {
                                 &self.profiles,
                                 &self.icons,
                                 &mut self.status,
-                            );
+                            ));
                             if self.simulation_open != was_open
                                 || self.simulation_floating != was_float
                             {
                                 self.persist_panels();
                             }
                             ui.add_space(8.0);
-                            ui.separator();
-                            ui.add_space(8.0);
                         }
 
                         if self.panels.stickies {
-                            pin_board::draw(
+                            crate::ui::icons::panel_card(ui, |ui| pin_board::draw(
                                 ui,
                                 &mut self.pins,
                                 &mut self.profiles,
@@ -636,9 +633,7 @@ impl MqttMonitorApp {
                                 &mut self.status,
                                 &self.color_rules,
                                 &mut self.combined_boards,
-                            );
-                            ui.add_space(8.0);
-                            ui.separator();
+                            ));
                             ui.add_space(8.0);
                         }
 
@@ -650,7 +645,7 @@ impl MqttMonitorApp {
                                 self.search.apply_to_stickies,
                             );
                             let undocked_before = self.topic_tree_undocked.len();
-                            topic_tree_panel::draw(
+                            crate::ui::icons::panel_card(ui, |ui| topic_tree_panel::draw(
                                 ui,
                                 &mut self.sessions,
                                 &mut self.profiles,
@@ -668,7 +663,7 @@ impl MqttMonitorApp {
                                 &mut self.recordings,
                                 &mut self.tree_export_open,
                                 &mut self.tree_import,
-                            );
+                            ));
                             if self.search.query != search_before.0
                                 || self.search.scope != search_before.1
                                 || self.search.apply_to_stickies != search_before.2
@@ -1119,16 +1114,33 @@ fn side_panel_overlay(
             // Lock AreaState.size to the dock rect — do not let contents grow the layer.
             let (panel_r, _) = ui.allocate_exact_size(content.size(), egui::Sense::hover());
             ui.painter().rect_filled(panel_r, 0.0, CHROME_BG());
-            ui.allocate_ui_at_rect(panel_r, |ui| {
-                ui.set_clip_rect(panel_r);
-                ui.set_max_size(panel_r.size());
-                egui::Frame::side_top_panel(ui.style())
-                    .fill(CHROME_BG())
-                    .show(ui, |ui| {
-                        ui.set_min_height(ui.available_height());
-                        ui.set_max_width(ui.available_width());
-                        add_contents(ui);
-                    });
+            // Card inset: gutter on the window edge, less on the seam side (the grip
+            // strip already adds space there), small top/bottom so cards float.
+            let card_r = match resize_edge {
+                SideResizeEdge::Right => egui::Rect::from_min_max(
+                    panel_r.min + egui::vec2(6.0, 4.0),
+                    panel_r.max - egui::vec2(2.0, 6.0),
+                ),
+                SideResizeEdge::Left => egui::Rect::from_min_max(
+                    panel_r.min + egui::vec2(2.0, 4.0),
+                    panel_r.max - egui::vec2(6.0, 6.0),
+                ),
+            };
+            let t = crate::ui::theme::chrome();
+            ui.painter().rect(
+                card_r,
+                crate::ui::theme::radius::CARD,
+                crate::ui::theme::card_fill(&t),
+                egui::Stroke::new(1.0_f32, crate::ui::theme::card_stroke(&t)),
+                egui::StrokeKind::Inside,
+            );
+            let inner_r = card_r.shrink2(egui::vec2(8.0, 6.0));
+            ui.allocate_ui_at_rect(inner_r, |ui| {
+                ui.set_clip_rect(card_r.shrink(1.0));
+                ui.set_max_size(inner_r.size());
+                ui.set_min_height(inner_r.height());
+                ui.set_max_width(inner_r.width());
+                add_contents(ui);
             });
         });
 }
@@ -1179,12 +1191,14 @@ fn side_panel_resize_grip(
             // Area registers its drag widget as `id.with("move")` (egui containers/area.rs).
             let dragged = ui.ctx().is_being_dragged(id.with("move"));
             let active = hovered || dragged;
-            // Idle uses muted (not sep) — sep≈bg on Gruvbox/Latte made the grip invisible.
-            let stroke = if active {
-                egui::Stroke::new(2.0_f32, CHROME_ACCENT_BORDER())
-            } else {
-                egui::Stroke::new(1.5_f32, CHROME_MUTED())
-            };
+            // Cards separate the panels; the seam line only fades in on hover / drag.
+            let t_active = ui
+                .ctx()
+                .animate_bool_with_time(id.with("seam_fade"), active, 0.12);
+            let stroke = egui::Stroke::new(
+                2.0_f32,
+                crate::ui::theme::with_alpha(CHROME_ACCENT_BORDER(), (255.0 * t_active) as u8),
+            );
             // Seam fills panel-side only; separator sits on the central-facing edge.
             let line_x = match edge {
                 SideResizeEdge::Right => rect.max.x,

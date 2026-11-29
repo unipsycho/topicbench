@@ -585,14 +585,14 @@ impl MqttMonitorApp {
                             ui.label(
                                 RichText::new(format!("You're up to date ({latest})."))
                                     .size(12.0)
-                                    .color(Color32::from_rgb(140, 210, 160)),
+                                    .color(crate::ui::theme::success(&crate::ui::theme::chrome())),
                             );
                         }
                         UpdateStatus::Available(info) => {
                             ui.label(
                                 RichText::new(format!("Update available: {}", info.tag))
                                     .size(12.0)
-                                    .color(Color32::from_rgb(240, 190, 120)),
+                                    .color(crate::ui::theme::warning(&crate::ui::theme::chrome())),
                             );
                         }
                         UpdateStatus::Installing => {
@@ -602,7 +602,7 @@ impl MqttMonitorApp {
                             ui.label(
                                 RichText::new(format!("Couldn't check: {msg}"))
                                     .size(12.0)
-                                    .color(Color32::from_rgb(230, 140, 140)),
+                                    .color(crate::ui::theme::danger(&crate::ui::theme::chrome())),
                             );
                         }
                     }
