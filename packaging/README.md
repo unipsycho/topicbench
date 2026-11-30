@@ -4,7 +4,7 @@ Scripts under `scripts/` build GitHub Release assets from one Linux x64 binary
 (prefer `dist/topicbench-linux-x64` from `scripts/build-linux-glibc235.sh`).
 
 **Canonical Linux download:** bare `topicbench-linux-x64` (also the in-app updater asset).  
-**Not published:** AppImage, `.deb`, and `.rpm` are dropped from Releases / Downloads advertising (prefer AUR later for Arch). Legacy `scripts/build-appimage.sh`, `scripts/build-rpm.sh`, `scripts/build-deb.sh`, and `nfpm.yaml` may remain in-tree but must not be attached to GitHub Releases or linked from the README.
+**Also published:** the `.deb` (`scripts/build-deb.sh`) is attached to every release and listed in the README download table. AppImage and `.rpm` are not published.
 
 `.deb` / `.rpm` via nfpm ship AppStream metainfo (`packaging/ca.agileautomation.TopicBench.metainfo.xml`) so KDE Discover shows **Agile Automation** and SPDX license `MIT OR Apache-2.0`, plus Debian `copyright` under `/usr/share/doc/topicbench/`.
 
@@ -15,6 +15,7 @@ Scripts under `scripts/` build GitHub Release assets from one Linux x64 binary
 | `topicbench-linux-x64` | `scripts/build-linux-glibc235.sh` | **Yes** — replaces this file |
 | `topicbench-windows-x64.exe` | `scripts/build-windows-mingw.sh` (MinGW-w64, **not** zigbuild) | **Yes** — replaces this file |
 | `TopicBench-windows-x64-portable.zip` | `scripts/build-windows-portable-zip.sh` | Notify only (zip is the human download) |
+| `topicbench_<ver>-1_amd64.deb` | `scripts/build-deb.sh` (TOPICBENCH_BIN = the Linux binary) | No |
 | `SHA256SUMS` | `sha256sum` over the assets above | Required for apply path |
 
 Arch / Omarchy: AUR [`topicbench-bin`](aur/topicbench-bin) wraps `topicbench-linux-x64` (see [`aur/README.md`](aur/README.md)).
@@ -41,22 +42,25 @@ D=dist/release-$V; mkdir -p "$D"
 # 2) Windows: MinGW-w64 (NOT zigbuild) — toolchain lives in ~/.local/opt/mingw-w64
 ./scripts/build-windows-mingw.sh "$D/topicbench-windows-x64.exe"
 
+# 2b) Debian package
+TOPICBENCH_BIN=$PWD/$D/topicbench-linux-x64 OUT_DIR=$PWD/$D ./scripts/build-deb.sh
+
 # 3) Portable zip (use absolute paths)
 WIN_EXE=$PWD/$D/topicbench-windows-x64.exe OUT_DIR=$PWD/$D ./scripts/build-windows-portable-zip.sh
 rm -rf "$D/windows-portable"
 
 # 4) Checksums (from inside $D, so names are bare)
 (cd "$D" && sha256sum topicbench-linux-x64 topicbench-windows-x64.exe \
-  TopicBench-windows-x64-portable.zip > SHA256SUMS)
+  TopicBench-windows-x64-portable.zip topicbench_${V}-1_amd64.deb > SHA256SUMS)
 
 # 5) Docs: README download links + AUR pkgver / sha256sums[0] (Linux binary hash), push main
 sed -i "s/v[0-9]\+\.[0-9]\+\.[0-9]\+/v$V/g" README.md      # check the diff — download block only
 #    packaging/aur/topicbench-bin/PKGBUILD: pkgver=$V, pkgrel=1, sha256sums[0]=<linux sha>
 
-# 6) Tag + GitHub Release (assets: the four files in $D)
+# 6) Tag + GitHub Release (assets: the files in $D)
 git tag -a "v$V" -m "TopicBench $V" && git push origin "v$V"
 gh release create "v$V" "$D"/topicbench-linux-x64 "$D"/topicbench-windows-x64.exe \
-  "$D"/TopicBench-windows-x64-portable.zip "$D"/SHA256SUMS \
+  "$D"/TopicBench-windows-x64-portable.zip "$D"/topicbench_${V}-1_amd64.deb "$D"/SHA256SUMS \
   --title "TopicBench $V" --notes-file <notes.md> --verify-tag
 ```
 

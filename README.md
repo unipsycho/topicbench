@@ -48,10 +48,11 @@ Latest free release: **[v1.4.0](https://github.com/unipsycho/topicbench/releases
 | **Windows** portable (x64) | [TopicBench-windows-x64-portable.zip](https://github.com/unipsycho/topicbench/releases/download/v1.4.0/TopicBench-windows-x64-portable.zip) | ~17 MB |
 | **Windows** exe (x64) | [topicbench-windows-x64.exe](https://github.com/unipsycho/topicbench/releases/download/v1.4.0/topicbench-windows-x64.exe) | ~35 MB |
 | **Linux** binary (x64) | [topicbench-linux-x64](https://github.com/unipsycho/topicbench/releases/download/v1.4.0/topicbench-linux-x64) | ~30 MB |
+| **Debian / Ubuntu** package (amd64) | [topicbench_1.4.0-1_amd64.deb](https://github.com/unipsycho/topicbench/releases/download/v1.4.0/topicbench_1.4.0-1_amd64.deb) | ~18 MB |
 | SHA-256 checksums | [SHA256SUMS](https://github.com/unipsycho/topicbench/releases/download/v1.4.0/SHA256SUMS) | |
 
 Windows: unzip the portable zip and run `TopicBench.exe`, or use the standalone `.exe`.
-Linux: canonical download is the bare **`topicbench-linux-x64`** binary (glibc **2.35+** — Ubuntu 22.04 / Debian 12 and newer). No AppImage / `.deb` / `.rpm` on Releases.
+Linux: canonical download is the bare **`topicbench-linux-x64`** binary (glibc **2.35+** — Ubuntu 22.04 / Debian 12 and newer). Debian / Ubuntu: `sudo apt install ./topicbench_1.4.0-1_amd64.deb`.
 
 **Updates:** the bare **Linux binary** and **Windows** portable / bare `.exe` can apply updates in place (download → verify SHA-256 → replace their own files).
 
