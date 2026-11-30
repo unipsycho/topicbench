@@ -42,7 +42,12 @@ pub fn draw(
     icons::section_header_bar(ui, |ui| {
         icons::section_icon(ui, icons, "sticky_topic");
         icons::section_title(ui, "Sticky topics");
-        icons::section_help(ui, "Grouped by broker. Layout (rows / columns) is in Settings.");
+        icons::section_help(
+            ui,
+            "Sticky topics — topics you've pinned from the Topic tree, with their live values \
+             (raw, value or graph). Only topics on connected brokers appear, grouped by broker.\n\n\
+             Layout (rows or columns) is set in Settings.",
+        );
         ui.label(
             RichText::new(match settings.sticky_layout {
                 StickyLayoutMode::Rows => "· rows".into(),

@@ -31,7 +31,7 @@ impl MqttMonitorApp {
             self.panels.topic_tree,
         );
         self.settings
-            .set_simulation_panel(self.simulation_open, self.simulation_floating);
+            .set_simulation_panel(self.simulation_open);
         self.settings.set_pro_windows(
             self.bookmarks_open,
             self.color_rules_open,

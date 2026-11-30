@@ -379,7 +379,6 @@ impl DiagnosePanel {
                                 .add_enabled(
                                     !running,
                                     egui::Button::new(RichText::new("Run again").strong())
-                                        .fill(pw::accent())
                                         .min_size(egui::vec2(96.0, 28.0)),
                                 )
                                 .clicked()
@@ -488,8 +487,7 @@ impl DiagnosePanel {
                             ui.horizontal(|ui| {
                                 if ui
                                     .add(
-                                        egui::Button::new(RichText::new("Apply").strong())
-                                            .fill(pw::accent())
+                                        crate::ui::icons::primary_button(RichText::new("Apply").strong())
                                             .min_size(egui::vec2(96.0, 28.0)),
                                     )
                                     .clicked()
@@ -812,6 +810,11 @@ pub fn button_visible(ctx: &egui::Context) -> bool {
 }
 
 /// Square stethoscope button, drawn in the same row as Connect / Disconnect.
+/// Ask the app to open Diagnose for `profile_id` (same as clicking the stethoscope).
+pub fn request_open(ctx: &egui::Context, profile_id: &str) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new(REQUEST_KEY), profile_id.to_string()));
+}
+
 pub fn draw_button(
     ui: &mut egui::Ui,
     ctx: &egui::Context,

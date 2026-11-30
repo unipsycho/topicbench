@@ -81,6 +81,10 @@ pub struct TrafficLine {
     pub payload: String,
     /// Local arrival time (shown as HH:MM:SS in Live traffic).
     pub at: chrono::DateTime<chrono::Local>,
+    /// MQTT RETAIN flag on the delivered publish.
+    pub retain: bool,
+    /// Delivered QoS.
+    pub qos: crate::mqtt::publish::Qos,
 }
 
 pub struct Session {
@@ -110,6 +114,7 @@ struct CoalescedMsg {
     payload_raw: Vec<u8>,
     payload_utf8: bool,
     retain: bool,
+    qos: crate::mqtt::publish::Qos,
     props: MqttMsgProps,
     count: u64,
     bytes: u64,
@@ -167,6 +172,7 @@ impl InboxData {
                     entry.payload_raw = msg.payload_raw;
                     entry.payload_utf8 = msg.payload_utf8;
                     entry.retain = msg.retain;
+                    entry.qos = msg.qos;
                     entry.props = msg.props;
                     entry.count = entry.count.saturating_add(msg.count);
                     entry.bytes = entry.bytes.saturating_add(msg.bytes);
@@ -243,6 +249,7 @@ impl SharedInbox {
                 payload_raw,
                 payload_utf8,
                 retain,
+                qos,
                 payload_bytes,
                 props,
             } => {
@@ -265,6 +272,7 @@ impl SharedInbox {
                     payload_raw: Vec::new(),
                     payload_utf8: true,
                     retain: false,
+                    qos: crate::mqtt::publish::Qos::AtMostOnce,
                     props: MqttMsgProps::default(),
                     count: 0,
                     bytes: 0,
@@ -295,6 +303,7 @@ impl SharedInbox {
                 entry.payload_raw = payload_raw;
                 entry.payload_utf8 = payload_utf8;
                 entry.retain = retain;
+                entry.qos = qos;
                 entry.props = props;
                 entry.count = entry.count.saturating_add(1);
                 entry.bytes = entry.bytes.saturating_add(payload_bytes as u64);
@@ -351,7 +360,26 @@ pub struct SessionManager {
     pending_apply: Arc<Mutex<VecDeque<InboxData>>>,
     /// Filled from `App::new` so the applier can wake egui only while focused.
     egui_ctx: Arc<Mutex<Option<Context>>>,
+    /// Background branch clear-retained jobs (publishing off the UI thread).
+    clear_jobs: Vec<ClearRetainedJob>,
 }
+
+/// Publishing empty retained messages for a branch on a worker thread.
+struct ClearRetainedJob {
+    profile_id: String,
+    generation: u64,
+    branch: String,
+    topics: Vec<String>,
+    /// Topics published so far (worker increments).
+    done: Arc<AtomicU64>,
+    /// Topics already marked cleared in the local tree.
+    marked: usize,
+    error: Arc<Mutex<Option<String>>>,
+    finished: Arc<AtomicBool>,
+}
+
+/// Topics per burst before the worker yields (keeps the request channel from starving).
+const CLEAR_CHUNK: usize = 50;
 
 impl Default for SessionManager {
     fn default() -> Self {
@@ -381,6 +409,7 @@ impl Default for SessionManager {
             inbox,
             pending_apply,
             egui_ctx,
+            clear_jobs: Vec::new(),
         }
     }
 }
@@ -630,6 +659,124 @@ impl SessionManager {
         Ok(())
     }
 
+    /// Clear every listed retained topic under `branch` on the broker, on a worker thread.
+    /// Progress and the final result come back through [`Self::poll_clear_jobs`].
+    pub fn clear_retained_branch(
+        &mut self,
+        profile_id: &str,
+        branch: &str,
+        topics: Vec<String>,
+    ) -> Result<usize, String> {
+        if topics.is_empty() {
+            return Err("No retained topics under this branch".into());
+        }
+        if self.clear_jobs.iter().any(|j| j.profile_id == profile_id) {
+            return Err("A clear-retained job is already running for this broker".into());
+        }
+        let session = self
+            .open
+            .get(profile_id)
+            .ok_or_else(|| "No open session".to_string())?;
+        if session.state != SessionState::Connected {
+            return Err("Not connected".into());
+        }
+        let client = session
+            .client
+            .clone()
+            .ok_or_else(|| "No MQTT client".to_string())?;
+        let generation = session.generation;
+        let done = Arc::new(AtomicU64::new(0));
+        let error = Arc::new(Mutex::new(None));
+        let finished = Arc::new(AtomicBool::new(false));
+        let (w_done, w_err, w_fin, w_topics) =
+            (done.clone(), error.clone(), finished.clone(), topics.clone());
+        let n = topics.len();
+        std::thread::Builder::new()
+            .name("topicbench-clear-retained".into())
+            .spawn(move || {
+                for chunk in w_topics.chunks(CLEAR_CHUNK) {
+                    for t in chunk {
+                        // Blocking publish is fine here: we're off the UI thread.
+                        if let Err(e) = client.publish(
+                            t,
+                            crate::mqtt::publish::Qos::AtLeastOnce,
+                            true,
+                            &[],
+                            None,
+                        ) {
+                            *w_err.lock().unwrap_or_else(|e| e.into_inner()) =
+                                Some(format!("{t}: {e}"));
+                            w_fin.store(true, Ordering::SeqCst);
+                            return;
+                        }
+                        w_done.fetch_add(1, Ordering::Relaxed);
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                w_fin.store(true, Ordering::SeqCst);
+            })
+            .map_err(|e| format!("spawn: {e}"))?;
+        self.clear_jobs.push(ClearRetainedJob {
+            profile_id: profile_id.to_string(),
+            generation,
+            branch: branch.to_string(),
+            topics,
+            done,
+            marked: 0,
+            error,
+            finished,
+        });
+        Ok(n)
+    }
+
+    /// True while a branch clear is running for this broker.
+    pub fn clear_job_running(&self, profile_id: &str) -> bool {
+        self.clear_jobs.iter().any(|j| j.profile_id == profile_id)
+    }
+
+    /// Mark published topics cleared locally; return a status line while jobs run / finish.
+    fn poll_clear_jobs(&mut self) -> Option<String> {
+        let mut status = None;
+        let mut keep = Vec::new();
+        for mut job in std::mem::take(&mut self.clear_jobs) {
+            let done = (job.done.load(Ordering::Relaxed) as usize).min(job.topics.len());
+            let finished = job.finished.load(Ordering::SeqCst);
+            let name = match self.open.get_mut(&job.profile_id) {
+                Some(session) if session.generation == job.generation => {
+                    for t in &job.topics[job.marked..done] {
+                        let _ = session.topic_tree.mark_cleared_retained(t);
+                    }
+                    session.profile_name.clone()
+                }
+                _ => job.profile_id.clone(),
+            };
+            job.marked = done;
+            let total = job.topics.len();
+            if finished {
+                let err = job.error.lock().unwrap_or_else(|e| e.into_inner()).take();
+                status = Some(match err {
+                    Some(e) => format!(
+                        "Clear retained stopped after {done} / {total} under {}/# on {name}: {e}",
+                        job.branch
+                    ),
+                    None => format!(
+                        "Cleared {total} retained message{} under {}/# on {name}",
+                        if total == 1 { "" } else { "s" },
+                        job.branch
+                    ),
+                });
+            } else {
+                status = Some(format!(
+                    "Clearing retained under {}/# on {name}: {done} / {total}…",
+                    job.branch
+                ));
+                keep.push(job);
+            }
+        }
+        self.clear_jobs = keep;
+        status
+    }
+
     /// Clear a retained message on the broker (empty payload + retain, QoS 1).
     /// On success, updates the local leaf to empty / not retained.
     pub fn clear_retained(&mut self, profile_id: &str, topic: &str) -> Result<(), String> {
@@ -677,7 +824,8 @@ impl SessionManager {
             batches.push(live);
         }
 
-        let mut status: Option<String> = None;
+        let mut status: Option<String> = self.poll_clear_jobs();
+        let clear_running = !self.clear_jobs.is_empty();
         let mut resub: Vec<(String, Vec<String>)> = Vec::new();
         let mut had_msgs = false;
         let mut applied: Vec<AppliedMessage> = Vec::new();
@@ -738,10 +886,15 @@ impl SessionManager {
                     Some(msg.payload_raw.as_slice()),
                     msg.payload_utf8,
                 );
+                if let Some(leaf) = session.topic_tree.root.node_at_mut(&topic) {
+                    leaf.last_qos = msg.qos;
+                }
                 session.traffic.push_front(TrafficLine {
                     topic: topic.clone(),
                     payload: msg.payload.clone(),
                     at: chrono::Local::now(),
+                    retain: msg.retain,
+                    qos: msg.qos,
                 });
                 while session.traffic.len() > TRAFFIC_CAP {
                     session.traffic.pop_back();
@@ -774,6 +927,12 @@ impl SessionManager {
             }
         }
 
+        // Per-node message rates (self-throttled to once per second).
+        let mut rates_ticked = false;
+        for session in self.open.values_mut() {
+            rates_ticked |= session.topic_tree.tick_rates(now);
+        }
+
         for (id, filters) in resub {
             if let Some(session) = self.open.get(&id) {
                 if session.user_stopped {
@@ -789,9 +948,10 @@ impl SessionManager {
 
         PollOutcome {
             status,
-            had_messages: had_msgs,
+            had_messages: had_msgs || rates_ticked,
             // More work only if inbox received traffic since this drain.
-            hit_cap: self.inbox.is_dirty()
+            hit_cap: clear_running
+                || self.inbox.is_dirty()
                 || !self
                     .pending_apply
                     .lock()
@@ -1059,6 +1219,164 @@ mod tests {
         let body = String::from_utf8_lossy(&cleared.stdout);
         assert_ne!(body.trim(), "keep-me", "broker retain must be cleared");
 
+        sessions.disconnect(&profile.id);
+    }
+
+    /// Retained QoS 1 messages show `retain` + QoS 1 in traffic, and a branch clear wipes
+    /// every retained topic under it on the broker (background job).
+    /// Requires local mosquitto with user `mqtt` / `mqtt` on 127.0.0.1:1883.
+    #[test]
+    fn local_traffic_flags_and_branch_clear_smoke() {
+        let ctx = Context::default();
+        let mut sessions = SessionManager::default();
+        sessions.bind_egui_ctx(&ctx);
+        let mut pins = PinBoard::default();
+
+        let mut profile = ConnectionProfile::new_blank("local-branch-smoke".into());
+        profile.name = "Local branch smoke".into();
+        profile.host = "127.0.0.1".into();
+        profile.port = 1883;
+        profile.username = "mqtt".into();
+        profile.password = "mqtt".into();
+        profile.client_id = unique_id("tb-branch");
+        profile.subscriptions = vec!["tb/branch-clear/#".into()];
+
+        sessions
+            .connect(&profile, MAX_PACKET_DEFAULT, &ctx)
+            .expect("connect");
+        assert!(
+            wait_until(&mut sessions, &mut pins, Duration::from_secs(10), |s| {
+                s.open
+                    .get(&profile.id)
+                    .map(|sess| sess.state == SessionState::Connected)
+                    .unwrap_or(false)
+            }),
+            "should connect to local mosquitto"
+        );
+        thread::sleep(Duration::from_millis(500));
+        sessions.poll_events(&mut pins, None);
+
+        let branch = format!("tb/branch-clear/{}", unique_id("b"));
+        let topics: Vec<String> = (0..5).map(|i| format!("{branch}/dev{i}/temp")).collect();
+        for t in &topics {
+            sessions
+                .publish_live(&profile.id, t, "21.5", Qos::AtLeastOnce, true)
+                .expect("retain publish");
+        }
+        // Live echoes of our own publish carry RETAIN=false; a fresh subscribe makes the
+        // broker replay the retained messages with RETAIN=true.
+        thread::sleep(Duration::from_millis(500));
+        sessions.poll_events(&mut pins, None);
+        {
+            let client = sessions
+                .open
+                .get(&profile.id)
+                .and_then(|s| s.client.clone())
+                .expect("client");
+            client.unsubscribe("tb/branch-clear/#").expect("unsub");
+            client
+                .subscribe("tb/branch-clear/#", Qos::AtLeastOnce)
+                .expect("resub");
+        }
+        assert!(
+            wait_until(&mut sessions, &mut pins, Duration::from_secs(8), |s| {
+                s.open
+                    .get(&profile.id)
+                    .map(|sess| sess.topic_tree.root.retained_leaves_under(&branch).len() == 5)
+                    .unwrap_or(false)
+            }),
+            "all 5 retained leaves should arrive on resubscribe"
+        );
+        let sess = sessions.open.get(&profile.id).unwrap();
+        let line = sess
+            .traffic
+            .iter()
+            .find(|l| l.topic == topics[0] && l.retain)
+            .expect("retained traffic line");
+        assert_eq!(line.qos, Qos::AtLeastOnce);
+        assert_eq!(crate::ui::traffic_panel::flag_text(line.retain, line.qos), "R Q1");
+
+        let n = sessions
+            .clear_retained_branch(
+                &profile.id,
+                &branch,
+                sessions
+                    .open
+                    .get(&profile.id)
+                    .unwrap()
+                    .topic_tree
+                    .root
+                    .retained_leaves_under(&branch),
+            )
+            .expect("branch clear");
+        assert_eq!(n, 5);
+        assert!(
+            wait_until(&mut sessions, &mut pins, Duration::from_secs(8), |s| {
+                !s.clear_job_running(&profile.id)
+            }),
+            "branch clear job should finish"
+        );
+        let left = sessions
+            .open
+            .get(&profile.id)
+            .unwrap()
+            .topic_tree
+            .root
+            .retained_leaves_under(&branch);
+        assert!(left.is_empty(), "local tree still retained: {left:?}");
+
+        let out = std::process::Command::new("mosquitto_sub")
+            .args([
+                "-h", "127.0.0.1", "-u", "mqtt", "-P", "mqtt", "-t",
+                &format!("{branch}/#"), "-W", "1", "-v",
+            ])
+            .output()
+            .expect("mosquitto_sub");
+        let body = String::from_utf8_lossy(&out.stdout);
+        assert!(!body.contains("21.5"), "broker still has retained values: {body}");
+
+        sessions.disconnect(&profile.id);
+    }
+
+    /// The UI's queued single-topic clear (`request_topic` → `poll`) clears on the broker.
+    /// Requires local mosquitto with user `mqtt` / `mqtt` on 127.0.0.1:1883.
+    #[test]
+    fn local_request_topic_poll_clears_retained() {
+        let ctx = Context::default();
+        let mut sessions = SessionManager::default();
+        sessions.bind_egui_ctx(&ctx);
+        let mut pins = PinBoard::default();
+        let mut profile = ConnectionProfile::new_blank("local-reqtopic-smoke".into());
+        profile.name = "Local reqtopic smoke".into();
+        profile.host = "127.0.0.1".into();
+        profile.port = 1883;
+        profile.username = "mqtt".into();
+        profile.password = "mqtt".into();
+        profile.client_id = unique_id("tb-reqtopic");
+        profile.subscriptions = vec!["tb/reqtopic/#".into()];
+        sessions.connect(&profile, MAX_PACKET_DEFAULT, &ctx).expect("connect");
+        assert!(wait_until(&mut sessions, &mut pins, Duration::from_secs(10), |s| {
+            s.open.get(&profile.id).map(|x| x.state == SessionState::Connected).unwrap_or(false)
+        }));
+        thread::sleep(Duration::from_millis(500));
+        sessions.poll_events(&mut pins, None);
+
+        let topic = format!("tb/reqtopic/{}", unique_id("t"));
+        sessions
+            .publish_live(&profile.id, &topic, "keep", Qos::AtLeastOnce, true)
+            .expect("publish");
+        thread::sleep(Duration::from_millis(400));
+
+        let mut status = String::new();
+        crate::ui::clear_retained::request_topic(&ctx, &profile.id, &profile.name, &topic);
+        crate::ui::clear_retained::poll(&ctx, &mut sessions, &mut status);
+        assert!(status.starts_with("Cleared retained"), "status: {status:?}");
+
+        let out = std::process::Command::new("mosquitto_sub")
+            .args(["-h", "127.0.0.1", "-u", "mqtt", "-P", "mqtt", "-t", &topic, "-W", "1", "-C", "1"])
+            .output()
+            .expect("mosquitto_sub");
+        assert!(!String::from_utf8_lossy(&out.stdout).contains("keep"));
         sessions.disconnect(&profile.id);
     }
 

@@ -118,6 +118,19 @@ pub fn CHROME_HEADER_SELECTED() -> Color32 {
 pub fn CHROME_ACCENT_SOFT() -> Color32 {
     chrome().accent_soft
 }
+/// Translucent wash for selected ribbon commands and tree rows. Opaque
+/// `accent_soft` washed out the label text in every theme.
+#[allow(non_snake_case)]
+#[inline]
+pub fn CHROME_SELECT_WASH() -> Color32 {
+    if chrome_is_light() {
+        // Frosted chip: strong enough to show, light enough to keep icon + text legible.
+        return crate::ui::theme::with_alpha(chrome().accent_soft, 90);
+    }
+    crate::ui::theme::with_alpha(chrome().accent_soft, SELECT_WASH_ALPHA)
+}
+/// Alpha (0–255) for [`CHROME_SELECT_WASH`]; lower = more transparent.
+const SELECT_WASH_ALPHA: u8 = 25;
 #[allow(non_snake_case)]
 #[inline]
 pub fn CHROME_ACCENT_BORDER() -> Color32 {
@@ -559,7 +572,7 @@ impl IconSet {
             let fill = if on_header {
                 CHROME_HEADER_SELECTED()
             } else {
-                CHROME_ACCENT_SOFT()
+                CHROME_SELECT_WASH()
             };
             ui.painter().rect_filled(rect, radius, fill);
         } else if hover_t > 0.0 {
@@ -574,7 +587,7 @@ impl IconSet {
         let mut tint = self.state_tint(name, selected, hover_t, true);
         if !selected && visibility < 1.0 {
             // Light palettes need a higher floor — faint ink vanishes on cream.
-            let floor = if chrome_is_light() { visibility.max(0.75) } else { visibility };
+            let floor = if chrome_is_light() { 1.0 } else { visibility };
             let vis = floor + (1.0 - floor) * hover_t;
             tint = tint.map(|c| crate::ui::theme::with_alpha(c, (255.0 * vis) as u8));
         }
@@ -690,11 +703,18 @@ fn hover_anim(ui: &egui::Ui, response: &egui::Response, enabled: bool) -> f32 {
 fn paint_button_chip(ui: &egui::Ui, rect: egui::Rect, selected: bool, hover_t: f32) {
     let r = crate::ui::theme::radius::CARD as f32;
     if selected {
-        ui.painter().rect_filled(rect, r, CHROME_ACCENT_SOFT());
+        ui.painter().rect_filled(rect, r, CHROME_SELECT_WASH());
         ui.painter().rect_stroke(
             rect,
             r,
-            Stroke::new(1.0_f32, crate::ui::theme::with_alpha(CHROME_ACCENT_BORDER(), 140)),
+            Stroke::new(
+                if chrome_is_light() { 1.5_f32 } else { 1.0_f32 },
+                if chrome_is_light() {
+                    CHROME_ACCENT_BORDER()
+                } else {
+                    crate::ui::theme::with_alpha(CHROME_ACCENT_BORDER(), 100)
+                },
+            ),
             egui::StrokeKind::Inside,
         );
     } else if hover_t > 0.0 {
@@ -736,6 +756,29 @@ pub fn section_title(ui: &mut egui::Ui, text: &str) {
     );
 }
 
+/// Labelled icon button for section headers (Import / Export / Record…).
+/// Secondary role: default dark chrome, shared with every other button.
+/// Use [`primary_button`] for the single main action on a screen.
+pub fn text_icon_button(
+    ui: &mut egui::Ui,
+    icons: &IconSet,
+    name: &str,
+    label: &str,
+    tip: &str,
+) -> egui::Response {
+    let text = egui::RichText::new(label).strong();
+    let btn = if let Some(tex) = icons.get(name) {
+        egui::Button::image_and_text(
+            egui::Image::new(tex).fit_to_exact_size(egui::vec2(TINY_ICON, TINY_ICON)),
+            text,
+        )
+    } else {
+        egui::Button::new(text)
+    };
+    ui.add(btn.min_size(Vec2::new(0.0, 24.0)))
+    .on_hover_text(tip)
+}
+
 /// Muted ⓘ glyph after a section title; the panel's help text lives in its hover tip
 /// instead of a permanent sentence under the header.
 pub fn section_help(ui: &mut egui::Ui, text: &str) {
@@ -750,7 +793,7 @@ pub fn section_help(ui: &mut egui::Ui, text: &str) {
         .sense(Sense::hover())
         .selectable(false),
     );
-    let resp = crate::ui::hover_tip::attach(resp, text.to_owned());
+    let resp = crate::ui::hover_tip::attach_help(resp, text.to_owned());
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Help);
     }
@@ -787,8 +830,12 @@ pub fn paint_status_chip(
     color: Color32,
     font: FontId,
     pulse: Option<f32>,
+    filled: bool,
 ) -> egui::Rect {
-    let galley = painter.layout_no_wrap(label.to_owned(), font, color);
+    // `filled` adds a tinted wash behind the pill (green = connected). When off,
+    // the pill is outline-only. Label stays in the normal text ink for contrast;
+    // the status colour lives in the dot and the outline.
+    let galley = painter.layout_no_wrap(label.to_owned(), font, CHROME_TEXT());
     let h = galley.size().y + 4.0;
     let dot_r = 3.5_f32;
     let pad = 7.0_f32;
@@ -797,7 +844,16 @@ pub fn paint_status_chip(
         egui::pos2(left_center.x, left_center.y - h * 0.5),
         Vec2::new(w, h),
     );
-    painter.rect_filled(rect, h * 0.5, crate::ui::theme::with_alpha(color, 34));
+    // Subtle tinted fill so the state colour reads at a glance (green = connected).
+    if filled {
+        painter.rect_filled(rect, h * 0.5, crate::ui::theme::with_alpha(color, 38));
+    }
+    painter.rect_stroke(
+        rect,
+        h * 0.5,
+        Stroke::new(1.0_f32, color),
+        egui::StrokeKind::Inside,
+    );
     let dot_c = egui::pos2(rect.left() + pad + dot_r, rect.center().y);
     if let Some(p) = pulse {
         let halo = crate::ui::theme::with_alpha(color, (90.0 * (1.0 - p)) as u8);
@@ -818,7 +874,7 @@ pub fn status_chip(ui: &mut egui::Ui, label: &str, color: Color32, pulse: Option
     let galley = ui.painter().layout_no_wrap(label.to_owned(), font.clone(), color);
     let size = Vec2::new(7.0 + 7.0 + 5.0 + galley.size().x + 7.0, galley.size().y + 4.0);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::hover());
-    paint_status_chip(ui.painter(), rect.left_center(), label, color, font, pulse);
+    paint_status_chip(ui.painter(), rect.left_center(), label, color, font, pulse, true);
     resp
 }
 
@@ -996,9 +1052,14 @@ fn paint_rotated_section_label(ui: &mut egui::Ui, rect: egui::Rect, caption: &st
         rect.center().x + galley.size().y * 0.5 - SECTION_LABEL_NUDGE_X,
         rect.center().y + galley.size().x * 0.5,
     );
-    ui.painter().add(
-        TextShape::new(pos, galley, CHROME_MUTED()).with_angle(-FRAC_PI_2),
-    );
+    // Faux bold: no bold face is bundled, so paint the same run twice, offset by
+    // half a pixel across the strokes, to thicken it.
+    for dx in [0.0_f32, 0.5] {
+        ui.painter().add(
+            TextShape::new(pos + egui::vec2(dx, 0.0), galley.clone(), CHROME_MUTED())
+                .with_angle(-FRAC_PI_2),
+        );
+    }
 }
 
 /// 1px vertical rule between groups — same outer height as [`ribbon_group`].
@@ -1307,3 +1368,11 @@ const ICONS: &[(&str, &[u8])] = &[
     ("zoom_in", include_bytes!("../../assets/icons/zoom_in.png")),
     ("zoom_out", include_bytes!("../../assets/icons/zoom_out.png"))
 ];
+
+/// Primary-role button: accent tint for the one main action on a screen
+/// (Publish, Connect). Everything else uses the default secondary look.
+pub fn primary_button<'a>(text: impl Into<egui::WidgetText>) -> egui::Button<'a> {
+    egui::Button::new(text)
+        .fill(CHROME_ACCENT_SOFT())
+        .stroke(Stroke::new(1.0_f32, CHROME_ACCENT_BORDER()))
+}

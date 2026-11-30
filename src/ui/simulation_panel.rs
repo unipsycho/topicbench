@@ -1,4 +1,4 @@
-//! Pro Simulation spreadsheet panel (floating or docked).
+//! Pro Simulation spreadsheet panel (floating window).
 //!
 //! One horizontal line per row; Start/Stop apply to **all** sims.
 //! Talks HTTP to `topicbench-pro` `/sim` — no formula engine in OSS.
@@ -165,13 +165,11 @@ pub fn consume_transport_keys(ctx: &egui::Context) -> Option<&'static str> {
     out
 }
 
-/// Floating Simulation as a real OS viewport (`floating == true`).
-/// Docked UI paints in the central column via [`draw_docked`].
+/// Simulation window: in-app by default, with a header pop-out to a native OS window.
 #[allow(clippy::too_many_arguments)]
 pub fn draw(
     ctx: &egui::Context,
     open: &mut bool,
-    floating: &mut bool,
     licensed: bool,
     client: &mut SimClientState,
     sessions: &SessionManager,
@@ -182,7 +180,7 @@ pub fn draw(
     saved_geom: &mut Option<crate::mqtt::window_geom::WinGeom>,
     geom_dirty: &mut bool,
 ) {
-    if !*open || !*floating {
+    if !*open {
         client.disarm_toolbar();
         return;
     }
@@ -239,43 +237,12 @@ pub fn draw(
                 icons,
                 status,
                 true,
-                Some(floating),
             );
         },
     );
     if close {
         *open = false;
     }
-}
-
-/// Docked Simulation section for the main middle column (same target as stickies / topic tree).
-pub fn draw_docked(
-    ui: &mut egui::Ui,
-    open: &mut bool,
-    floating: &mut bool,
-    licensed: bool,
-    client: &mut SimClientState,
-    sessions: &SessionManager,
-    profiles: &ProfileStore,
-    icons: &IconSet,
-    status: &mut String,
-) {
-    if !*open || *floating {
-        return;
-    }
-    client.arm_toolbar_after_open();
-
-    if licensed {
-        client.poll_if_due(false);
-        ui.ctx()
-            .request_repaint_after(std::time::Duration::from_millis(500));
-    }
-
-    icons::apply_pro_panel_chrome(ui);
-    header_bar(ui, icons, floating, open, client);
-    ui.separator();
-    // Parent central ScrollArea owns vertical; sheet only scrolls horizontally.
-    body(ui, licensed, client, sessions, profiles, icons, status, false, None);
 }
 
 /// Running / playback status chip plus loop counter.
@@ -358,46 +325,6 @@ fn status_cluster(ui: &mut egui::Ui, client: &SimClientState) {
         }
 }
 
-/// Dock to the main column / float as a window.
-fn dock_button(ui: &mut egui::Ui, icons: &IconSet, floating: &mut bool) {
-    let dock_tip = if *floating {
-        "Dock to main column"
-    } else {
-        "Float as window"
-    };
-    let dock_icon = if *floating {
-        "panel_docked"
-    } else {
-        "panel_undock"
-    };
-    if icons.tiny_header(ui, dock_icon, false, dock_tip).clicked() {
-        *floating = !*floating;
-    }
-}
-
-fn header_bar(
-    ui: &mut egui::Ui,
-    icons: &IconSet,
-    floating: &mut bool,
-    open: &mut bool,
-    client: &SimClientState,
-) {
-    icons::section_header_bar(ui, |ui| {
-        icons::section_icon(ui, icons, "data_table");
-        icons::section_title(ui, "Simulation");
-        status_cluster(ui, client);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if icons
-                .tiny_header(ui, "close_red", false, "Close Simulation panel")
-                .clicked()
-            {
-                *open = false;
-            }
-            dock_button(ui, icons, floating);
-        });
-    });
-}
-
 fn body(
     ui: &mut egui::Ui,
     licensed: bool,
@@ -406,10 +333,8 @@ fn body(
     profiles: &ProfileStore,
     icons: &IconSet,
     status: &mut String,
-    // True in the floating window (both-axis scroll); false when docked in central column.
+    // True in the floating window (both-axis scroll).
     scroll_both: bool,
-    // Some when hosted in the shared window: the toolbar then also carries status + dock.
-    mut hosted_dock: Option<&mut bool>,
 ) {
     // Dev/screenshot: TOPICBENCH_OPEN_PLAYBACK_MODAL=/path/to.csv seeds the Open playback modal once.
     seed_open_playback_modal(client, sessions, profiles);
@@ -449,10 +374,8 @@ fn body(
     // Toolbar — Start/Stop control the CSV tape while playback is active.
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
-        if hosted_dock.is_some() {
-            status_cluster(ui, client);
-            ui.separator();
-        }
+        status_cluster(ui, client);
+        ui.separator();
         if toolbar_btn(ui, icons, "add_blue", "Add", true)
             .on_hover_text("Add a simulation row")
             .clicked()
@@ -559,9 +482,6 @@ fn body(
         let toolbar_ok = client.toolbar_armed();
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
-            if let Some(floating) = hosted_dock.as_deref_mut() {
-                dock_button(ui, icons, floating);
-            }
             if toolbar_btn(ui, icons, "playback", "Open playback", toolbar_ok)
                 .on_hover_text("Open a topicbench-recording CSV — play back and/or suggest sims")
                 .clicked()
@@ -1415,15 +1335,19 @@ fn draw_gen_cell(
     gen_type: &str,
     row: &SimRow,
 ) {
-    ui.allocate_ui_with_layout(
-        Vec2::new(COL_GEN, ROW_H),
-        egui::Layout::left_to_right(egui::Align::Center),
-        |ui| {
-            ui.set_min_width(COL_GEN);
+    // Exact clipped rect: a long generator name (e.g. "ISO Timestamp") must not widen
+    // the combo, or Settings and the trash icon shift right on that row only.
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(COL_GEN, ROW_H), egui::Sense::hover());
+    let parent_clip = ui.clip_rect();
+    ui.allocate_new_ui(egui::UiBuilder::new().max_rect(rect), |ui| {
+        ui.set_clip_rect(parent_clip.intersect(rect));
+        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
             let mut gt = gen_type.to_string();
             egui::ComboBox::from_id_salt(format!("sim_gen_{}", row.id))
                 .selected_text(sim_client::generator_display_name(&gt))
                 .width(COL_GEN - 8.0)
+                // Ellipsize long names ("ISO Timestamp") so the arrow stays inside the box.
+                .truncate()
                 .show_ui(ui, |ui| {
                     for t in GEN_TYPES {
                         if ui
@@ -1436,8 +1360,8 @@ fn draw_gen_cell(
                         }
                     }
                 });
-        },
-    );
+        });
+    });
 }
 
 fn draw_settings_cell(
@@ -2105,22 +2029,12 @@ fn draw_open_playback_modal(
                                             ),
                                             RichText::new("OK").strong(),
                                         )
-                                        .fill(CHROME_ACCENT_SOFT())
-                                        .stroke(egui::Stroke::new(
-                                            1.0_f32,
-                                            CHROME_ACCENT_BORDER(),
-                                        ))
                                         .min_size(egui::vec2(120.0, 32.0)),
                                     )
                                 } else {
                                     ui.add_enabled(
                                         can,
                                         egui::Button::new(RichText::new("OK").strong())
-                                            .fill(CHROME_ACCENT_SOFT())
-                                            .stroke(egui::Stroke::new(
-                                                1.0_f32,
-                                                CHROME_ACCENT_BORDER(),
-                                            ))
                                             .min_size(egui::vec2(120.0, 32.0)),
                                     )
                                 };

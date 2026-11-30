@@ -108,6 +108,9 @@ pub struct AppSettings {
     pub auto_reconnect_on_reload: bool,
     #[serde(default)]
     pub topic_tree_expand: TopicTreeExpandMode,
+    /// Show smoothed messages/second next to topic tree counts.
+    #[serde(default = "default_true")]
+    pub show_message_rates: bool,
     /// Profile ids that were connected when the app last ran / last connect change.
     #[serde(default)]
     pub last_connected: Vec<String>,
@@ -148,9 +151,6 @@ pub struct AppSettings {
     /// Pro Simulation panel open/closed.
     #[serde(default)]
     pub show_simulation: bool,
-    /// Simulation panel floats as a window when true; docked in the middle column when false.
-    #[serde(default = "default_true")]
-    pub simulation_floating: bool,
     /// Pro Bookmarks OS window open/closed.
     #[serde(default)]
     pub show_bookmarks: bool,
@@ -304,6 +304,7 @@ impl Default for AppSettings {
         Self {
             auto_reconnect_on_reload: true,
             topic_tree_expand: TopicTreeExpandMode::Expand1,
+            show_message_rates: true,
             last_connected: Vec::new(),
             max_packet_bytes: MAX_PACKET_DEFAULT,
             sticky_layout: StickyLayoutMode::Rows,
@@ -319,7 +320,6 @@ impl Default for AppSettings {
             show_stickies: true,
             show_topic_tree: true,
             show_simulation: false,
-            simulation_floating: true,
             show_bookmarks: false,
             show_color_rules: false,
             show_scenarios: false,
@@ -502,10 +502,9 @@ impl AppSettings {
         self.show_topic_tree = topic_tree;
     }
 
-    /// Persist Simulation panel open + float/dock preference.
-    pub fn set_simulation_panel(&mut self, open: bool, floating: bool) {
+    /// Persist Simulation panel open state.
+    pub fn set_simulation_panel(&mut self, open: bool) {
         self.show_simulation = open;
-        self.simulation_floating = floating;
     }
 
     /// Persist Bookmarks / Color Rules / Scenarios window open flags.

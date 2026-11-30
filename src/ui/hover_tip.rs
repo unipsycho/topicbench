@@ -27,6 +27,27 @@ pub fn attach(response: Response, tip: impl Into<WidgetText>) -> Response {
     }
 }
 
+fn modal_id() -> egui::Id {
+    egui::Id::new("mqtt_modal_overlay_open")
+}
+
+/// Publish whether a full-screen modal (Settings, Shortcuts, About, Update) is open.
+/// Narrower than [`set_block_hover_tips`]: floating panel windows do not set it.
+pub fn set_modal_open(ctx: &egui::Context, open: bool) {
+    ctx.data_mut(|d| d.insert_temp(modal_id(), open));
+}
+
+/// Tip for a panel's ⓘ help glyph. Floating windows (Bookmarks, Color Rules, Scenarios)
+/// must not hide it — only a modal overlay does.
+pub fn attach_help(response: Response, tip: impl Into<WidgetText>) -> Response {
+    let modal = response.ctx.data(|d| d.get_temp::<bool>(modal_id()).unwrap_or(false));
+    if modal && response.layer_id.order != Order::Foreground {
+        response
+    } else {
+        response.on_hover_text(tip)
+    }
+}
+
 /// Like [`attach`], but anchor the tip at the pointer — better for dense tree-row glyphs.
 pub fn attach_at_pointer(response: Response, tip: impl Into<WidgetText>) -> Response {
     let blocked = is_blocked(&response.ctx);

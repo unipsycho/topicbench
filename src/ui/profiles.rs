@@ -79,6 +79,8 @@ fn paint_profile_row_body(
         status_color,
         egui::FontId::proportional(11.5 * z),
         pulse,
+        // Closed (no session) is outline-only; Connected/Connecting keep the fill.
+        state.is_some(),
     );
     x = chip.right() + 6.0;
 
@@ -144,12 +146,21 @@ fn collapsible_section(
         .ctx()
         .animate_bool_with_time(id.with("hover"), resp.hovered(), 0.12);
     // Blend opaque colors first, then apply alpha (blend() drops alpha).
-    let fill = crate::ui::theme::with_alpha(
-        crate::ui::theme::blend(CHROME_SECTION(), CHROME_HOVER(), (255.0 * hover_t) as u16),
-        (110.0 + 145.0 * hover_t) as u8,
-    );
-    ui.painter()
-        .rect_filled(rect, crate::ui::theme::radius::CONTROL, fill);
+    let base = crate::ui::theme::blend(CHROME_SECTION(), CHROME_HOVER(), (255.0 * hover_t) as u16);
+    if icons::chrome_is_light() {
+        // Light: opaque frost bar with an outline, so the four sections read on white.
+        ui.painter().rect_filled(rect, crate::ui::theme::radius::CONTROL, base);
+        ui.painter().rect_stroke(
+            rect,
+            crate::ui::theme::radius::CONTROL,
+            egui::Stroke::new(1.0_f32, CHROME_ACCENT_BORDER()),
+            egui::StrokeKind::Inside,
+        );
+    } else {
+        let fill = crate::ui::theme::with_alpha(base, (110.0 + 145.0 * hover_t) as u8);
+        ui.painter()
+            .rect_filled(rect, crate::ui::theme::radius::CONTROL, fill);
+    }
     // Disclosure triangle.
     let c = egui::pos2(rect.left() + 12.0, rect.center().y);
     let pts = if state.is_open() {
@@ -225,10 +236,21 @@ pub fn draw(
     icons::section_header_bar(ui, |ui| {
         icons::section_icon(ui, icons, "profile");
         icons::section_title(ui, "Profiles");
+        icons::section_help(
+            ui,
+            "Profiles — your broker connections. Add one with New, set the host, port, TLS and \
+             credentials, then Connect.\n\nSubscriptions on each profile control which topics \
+             feed the Topic tree and Payload panels.",
+        );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if icons
-                .tiny_header(ui, "profile_add", false, "New profile (Ctrl+N)")
-                .clicked()
+            if icons::text_icon_button(
+                ui,
+                icons,
+                "profile_add",
+                "New",
+                "New profile (Ctrl+N)",
+            )
+            .clicked()
             {
                 new_clicked = true;
             }
@@ -243,7 +265,9 @@ pub fn draw(
     let row_bg_sel = CHROME_ACCENT_SOFT();
     let mut pending_reorder: Option<(String, String, bool)> = None;
     let mut select_clicked: Option<String> = None;
-    for id in &ids {
+    let mut menu_pick: Option<(String, ProfileMenu)> = None;
+    let row_count = ids.len();
+    for (row_i, id) in ids.iter().enumerate() {
         let Some(profile) = profiles.profiles.get(id) else {
             continue;
         };
@@ -419,7 +443,18 @@ pub fn draw(
         if body_response.clicked() {
             select_clicked = Some(id.clone());
         }
+        body_response.context_menu(|ui| {
+            if let Some(p) = profile_menu(ui, ctx, state, row_i, row_count) {
+                menu_pick = Some((id.clone(), p));
+            }
+        });
         // No inter-row gap — tighter Profiles list.
+    }
+    if let Some((id, pick)) = menu_pick {
+        apply_profile_menu(
+            ctx, profiles, sessions, pins, settings, status, request_editor_focus, show_password,
+            &id, pick,
+        );
     }
     if let Some(id) = select_clicked {
         if profiles.selected_id.as_deref() != Some(id.as_str()) {
@@ -476,6 +511,182 @@ pub fn draw(
 
     draw_delete_confirm(ctx, profiles, sessions, status, show_password);
     new_clicked
+}
+
+/// Profile row right-click choices.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ProfileMenu {
+    ToggleConnect,
+    Reconnect,
+    Duplicate,
+    Rename,
+    CopyAddress,
+    CopyClientId,
+    Diagnose,
+    ClearTree,
+    MoveUp,
+    MoveDown,
+    Delete,
+}
+
+fn profile_menu(
+    ui: &mut egui::Ui,
+    ctx: &egui::Context,
+    state: Option<SessionState>,
+    row_i: usize,
+    row_count: usize,
+) -> Option<ProfileMenu> {
+    let live = matches!(state, Some(SessionState::Connected) | Some(SessionState::Connecting));
+    let connected = state == Some(SessionState::Connected);
+    let mut pick = None;
+    if ui.button(if live { "Disconnect" } else { "Connect" }).clicked() {
+        pick = Some(ProfileMenu::ToggleConnect);
+    }
+    if live && ui.button("Reconnect").clicked() {
+        pick = Some(ProfileMenu::Reconnect);
+    }
+    ui.separator();
+    if ui.button("Duplicate").clicked() {
+        pick = Some(ProfileMenu::Duplicate);
+    }
+    if ui.button("Rename").clicked() {
+        pick = Some(ProfileMenu::Rename);
+    }
+    ui.separator();
+    if ui.button("Copy broker address").clicked() {
+        pick = Some(ProfileMenu::CopyAddress);
+    }
+    if ui.button("Copy client ID").clicked() {
+        pick = Some(ProfileMenu::CopyClientId);
+    }
+    if crate::pro::has(crate::pro::Entitlement::Diagnose)
+        && crate::ui::diagnose_panel::button_visible(ctx)
+        && ui.button("Diagnose connection…").clicked()
+    {
+        pick = Some(ProfileMenu::Diagnose);
+    }
+    if ui
+        .add_enabled(connected, egui::Button::new("Clear topic tree (local)"))
+        .clicked()
+    {
+        pick = Some(ProfileMenu::ClearTree);
+    }
+    ui.separator();
+    if ui.add_enabled(row_i > 0, egui::Button::new("Move up")).clicked() {
+        pick = Some(ProfileMenu::MoveUp);
+    }
+    if ui
+        .add_enabled(row_i + 1 < row_count, egui::Button::new("Move down"))
+        .clicked()
+    {
+        pick = Some(ProfileMenu::MoveDown);
+    }
+    ui.separator();
+    let danger = crate::ui::theme::danger(&crate::ui::theme::chrome());
+    if ui.button(RichText::new("Delete…").color(danger)).clicked() {
+        pick = Some(ProfileMenu::Delete);
+    }
+    if pick.is_some() {
+        ui.close_menu();
+    }
+    pick
+}
+
+#[allow(clippy::too_many_arguments)]
+fn apply_profile_menu(
+    ctx: &egui::Context,
+    profiles: &mut ProfileStore,
+    sessions: &mut SessionManager,
+    pins: &mut PinBoard,
+    settings: &mut AppSettings,
+    status: &mut String,
+    request_editor_focus: &mut bool,
+    show_password: &mut bool,
+    id: &str,
+    pick: ProfileMenu,
+) {
+    // Every action targets this row, so select it first (persisting edits to the old one).
+    if profiles.selected_id.as_deref() != Some(id) {
+        flush_autosave(ctx, profiles, status);
+        *show_password = false;
+        profiles.selected_id = Some(id.to_string());
+    }
+    let Some(profile) = profiles.profiles.get(id).cloned() else {
+        return;
+    };
+    let max_pkt = AppSettings::clamp_max_packet(settings.max_packet_bytes);
+    let save = |profiles: &mut ProfileStore, status: &mut String, ok: String| {
+        match profiles.save() {
+            Ok(()) => *status = ok,
+            Err(e) => *status = format!("{ok} (saved in memory; disk: {e})"),
+        }
+    };
+    match pick {
+        ProfileMenu::ToggleConnect => {
+            let connecting = !matches!(
+                sessions.open.get(id).map(|s| s.state),
+                Some(SessionState::Connected) | Some(SessionState::Connecting)
+            );
+            match sessions.toggle(&profile, max_pkt, ctx, pins) {
+                Ok(msg) => {
+                    settings.remember_connected(id, connecting);
+                    if connecting {
+                        pins.restore_from_profile(&profile);
+                    }
+                    *status = msg;
+                }
+                Err(e) => *status = e,
+            }
+        }
+        ProfileMenu::Reconnect => {
+            // connect() bumps the generation and stops the old worker first.
+            pins.clear_tree_focus_for(id);
+            match sessions.connect(&profile, max_pkt, ctx) {
+                Ok(()) => {
+                    pins.restore_from_profile(&profile);
+                    *status = format!("Reconnecting {}", profile.name);
+                }
+                Err(e) => *status = e,
+            }
+        }
+        ProfileMenu::Duplicate => {
+            if let Some(new_id) = profiles.duplicate(id) {
+                let name = profiles.profiles[&new_id].name.clone();
+                save(profiles, status, format!("Duplicated profile → {name}"));
+                *request_editor_focus = true;
+            }
+        }
+        ProfileMenu::Rename => *request_editor_focus = true,
+        ProfileMenu::CopyAddress => {
+            let addr = profile.endpoint_label();
+            ctx.copy_text(addr.clone());
+            *status = format!("Copied broker address: {addr}");
+        }
+        ProfileMenu::CopyClientId => {
+            if profile.unique_client_id {
+                *status = "This profile uses a fresh UUID client ID on every connect".into();
+            } else {
+                ctx.copy_text(profile.client_id.clone());
+                *status = format!("Copied client ID: {}", profile.client_id);
+            }
+        }
+        ProfileMenu::Diagnose => crate::ui::diagnose_panel::request_open(ctx, id),
+        ProfileMenu::ClearTree => {
+            if let Some(session) = sessions.open.get_mut(id) {
+                session.topic_tree = Default::default();
+                session.traffic.clear();
+                pins.clear_tree_focus_for(id);
+                *status = format!("Cleared topic tree for {} (local only)", profile.name);
+            }
+        }
+        ProfileMenu::MoveUp | ProfileMenu::MoveDown => {
+            let delta = if pick == ProfileMenu::MoveUp { -1 } else { 1 };
+            if profiles.move_by(id, delta) {
+                save(profiles, status, format!("Moved {}", profile.name));
+            }
+        }
+        ProfileMenu::Delete => request_delete(ctx, id),
+    }
 }
 
 fn draw_delete_confirm(
@@ -574,10 +785,13 @@ fn draw_selected(
             let clicked = if let Some(tex) = icons.get(icon_name) {
                 hover_tip::attach(
                     ui.add(
-                        egui::Button::image_and_text(
-                            egui::Image::new(tex)
-                                .fit_to_exact_size(egui::vec2(TINY_ICON, TINY_ICON)),
-                            label,
+                        connect_style(
+                            egui::Button::image_and_text(
+                                egui::Image::new(tex)
+                                    .fit_to_exact_size(egui::vec2(TINY_ICON, TINY_ICON)),
+                                label,
+                            ),
+                            label == "Connect",
                         )
                         .min_size(btn_size),
                     ),
@@ -586,7 +800,7 @@ fn draw_selected(
                 .clicked()
             } else {
                 hover_tip::attach(
-                    ui.add(egui::Button::new(label).min_size(btn_size)),
+                    ui.add(connect_style(egui::Button::new(label), label == "Connect").min_size(btn_size)),
                     connect_tip,
                 )
                 .clicked()
@@ -981,5 +1195,15 @@ fn nudge_port_for_transport(profile: &mut ConnectionProfile, prev: ProfileTransp
             }
         }
         _ => {}
+    }
+}
+
+/// Connect is the primary action; Disconnect stays secondary.
+fn connect_style(btn: egui::Button<'_>, primary: bool) -> egui::Button<'_> {
+    if primary {
+        btn.fill(icons::CHROME_ACCENT_SOFT())
+            .stroke(egui::Stroke::new(1.0_f32, icons::CHROME_ACCENT_BORDER()))
+    } else {
+        btn
     }
 }

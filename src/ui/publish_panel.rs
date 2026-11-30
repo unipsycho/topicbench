@@ -27,7 +27,9 @@ pub fn draw(
         icons::section_title(ui, "Publish");
         icons::section_help(
             ui,
-            "Send to a topic on a connected broker. Double-click a topic or payload row in the tree to populate.",
+            "Publish — send a message to a topic on a connected broker. Choose the profile, \
+             enter the topic and payload, set QoS / retain if needed, then press Publish.\n\n\
+             Double-click a topic or payload row in the Topic tree to fill the form.",
         );
     });
     ui.add_space(4.0);
@@ -38,6 +40,20 @@ pub fn draw(
         .filter(|s| s.state == SessionState::Connected)
         .map(|s| (s.profile_id.clone(), s.profile_name.clone()))
         .collect();
+
+    // Auto-select when exactly one profile is connected and the draft has no valid selection.
+    if connected.len() == 1
+        && !draft
+            .profile_id
+            .as_ref()
+            .is_some_and(|id| connected.iter().any(|(pid, _)| pid == id))
+    {
+        draft.profile_id = Some(connected[0].0.clone());
+    }
+    let profile_selected = draft
+        .profile_id
+        .as_ref()
+        .is_some_and(|id| connected.iter().any(|(pid, _)| pid == id));
 
     if connected.is_empty() {
         ui.weak("No connected profiles.");
@@ -139,7 +155,8 @@ pub fn draw(
 
     // Same chrome as Profiles Connect/Disconnect — icon + label.
     let publish_clicked = if let Some(tex) = icons.get("publish_message") {
-        ui.add(
+        ui.add_enabled(
+            profile_selected,
             egui::Button::image_and_text(
                 egui::Image::new(tex).fit_to_exact_size(egui::vec2(TINY_ICON, TINY_ICON)),
                 "Publish",
@@ -148,8 +165,11 @@ pub fn draw(
         )
         .clicked()
     } else {
-        ui.add(egui::Button::new("Publish").min_size(egui::vec2(120.0, 28.0)))
-            .clicked()
+        ui.add_enabled(
+            profile_selected,
+            crate::ui::icons::primary_button("Publish").min_size(egui::vec2(120.0, 28.0)),
+        )
+        .clicked()
     };
     if publish_clicked {
         if json_view::json_edit_invalid(&draft.payload) {
@@ -211,7 +231,8 @@ pub fn draw(
         icons::section_help(
             ui,
             &format!(
-                "Last {} publishes — click to restore form.",
+                "Recent — your last {} publishes. Click one to restore its topic, payload and \
+                 settings into the form.",
                 crate::mqtt::publish::RECENT_CAP
             ),
         );

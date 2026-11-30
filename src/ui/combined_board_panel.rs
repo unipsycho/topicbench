@@ -368,15 +368,11 @@ fn paint_board(
                                         .fit_to_exact_size(egui::vec2(TINY_ICON, TINY_ICON)),
                                     RichText::new("Save").strong(),
                                 )
-                                .fill(CHROME_ACCENT_SOFT())
-                                .stroke(egui::Stroke::new(1.0_f32, CHROME_ACCENT_BORDER()))
                                 .min_size(egui::vec2(120.0, 32.0)),
                             )
                         } else {
                             ui.add(
                                 egui::Button::new(RichText::new("Save").strong())
-                                    .fill(CHROME_ACCENT_SOFT())
-                                    .stroke(egui::Stroke::new(1.0_f32, CHROME_ACCENT_BORDER()))
                                     .min_size(egui::vec2(120.0, 32.0)),
                             )
                         };
@@ -490,16 +486,12 @@ fn paint_board(
                                         .fit_to_exact_size(egui::vec2(TINY_ICON, TINY_ICON)),
                                     RichText::new("Open").strong(),
                                 )
-                                .fill(CHROME_ACCENT_SOFT())
-                                .stroke(egui::Stroke::new(1.0_f32, CHROME_ACCENT_BORDER()))
                                 .min_size(egui::vec2(120.0, 32.0)),
                             )
                         } else {
                             ui.add_enabled(
                                 can,
                                 egui::Button::new(RichText::new("Open").strong())
-                                    .fill(CHROME_ACCENT_SOFT())
-                                    .stroke(egui::Stroke::new(1.0_f32, CHROME_ACCENT_BORDER()))
                                     .min_size(egui::vec2(120.0, 32.0)),
                             )
                         };
@@ -950,18 +942,11 @@ fn paint_multi_series_plot(
                                             .fit_to_exact_size(egui::vec2(TINY_ICON, TINY_ICON)),
                                         RichText::new("Apply").strong(),
                                     )
-                                    .fill(CHROME_ACCENT_SOFT())
-                                    .stroke(egui::Stroke::new(1.0_f32, CHROME_ACCENT_BORDER()))
                                     .min_size(egui::vec2(120.0, 32.0)),
                                 )
                             } else {
                                 ui.add(
                                     egui::Button::new(RichText::new("Apply").strong())
-                                        .fill(CHROME_ACCENT_SOFT())
-                                        .stroke(egui::Stroke::new(
-                                            1.0_f32,
-                                            CHROME_ACCENT_BORDER(),
-                                        ))
                                         .min_size(egui::vec2(120.0, 32.0)),
                                 )
                             };

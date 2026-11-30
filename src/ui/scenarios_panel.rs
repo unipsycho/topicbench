@@ -1006,8 +1006,6 @@ fn draw_add_group_modal(
                 let ok = ui.add_enabled(
                     !name.trim().is_empty(),
                     egui::Button::new(RichText::new("OK").strong())
-                        .fill(CHROME_ACCENT_SOFT())
-                        .stroke(egui::Stroke::new(1.0_f32, CHROME_ACCENT_BORDER()))
                         .min_size(egui::vec2(120.0, 32.0)),
                 );
                 if ok.clicked() {
@@ -1917,16 +1915,12 @@ fn handle_import_export(
                                     .fit_to_exact_size(egui::vec2(TINY_ICON, TINY_ICON)),
                                 RichText::new("Export…").strong(),
                             )
-                            .fill(CHROME_ACCENT_SOFT())
-                            .stroke(egui::Stroke::new(1.0_f32, CHROME_ACCENT_BORDER()))
                             .min_size(egui::vec2(120.0, 32.0)),
                         )
                     } else {
                         ui.add_enabled(
                             can,
                             egui::Button::new(RichText::new("Export…").strong())
-                                .fill(CHROME_ACCENT_SOFT())
-                                .stroke(egui::Stroke::new(1.0_f32, CHROME_ACCENT_BORDER()))
                                 .min_size(egui::vec2(120.0, 32.0)),
                         )
                     };
@@ -2143,16 +2137,12 @@ fn handle_import_export(
                                     .fit_to_exact_size(egui::vec2(TINY_ICON, TINY_ICON)),
                                 RichText::new("Import").strong(),
                             )
-                            .fill(CHROME_ACCENT_SOFT())
-                            .stroke(egui::Stroke::new(1.0_f32, CHROME_ACCENT_BORDER()))
                             .min_size(egui::vec2(120.0, 32.0)),
                         )
                     } else {
                         ui.add_enabled(
                             into_ok,
                             egui::Button::new(RichText::new("Import").strong())
-                                .fill(CHROME_ACCENT_SOFT())
-                                .stroke(egui::Stroke::new(1.0_f32, CHROME_ACCENT_BORDER()))
                                 .min_size(egui::vec2(120.0, 32.0)),
                         )
                     };

@@ -133,6 +133,9 @@ pub fn apply_theme(ctx: &egui::Context, tokens: &ChromeTokens) {
     // Panel splitters / separators use noninteractive.bg_stroke — theme from sep
     // so Latte (and other light palettes) keep a readable grip line.
     visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, tokens.sep);
+
+
+
     // Mid well so `.weak()` muted labels stay readable on panel fill.
     visuals.widgets.noninteractive.weak_bg_fill = if tokens.is_light {
         Color32::from_rgb(
@@ -233,12 +236,22 @@ pub fn card_fill(t: &ChromeTokens) -> Color32 {
 
 /// Faint 1px card / window outline.
 pub fn card_stroke(t: &ChromeTokens) -> Color32 {
-    mix(card_fill(t), t.sep, if t.is_light { 150 } else { 135 })
+    if t.is_light {
+        // Light: a real outline — muted ink blended onto the white card.
+        mix(card_fill(t), t.muted, 120)
+    } else {
+        mix(card_fill(t), t.sep, 135)
+    }
 }
 
 /// Monochrome icon ink — a little quieter than body text.
 pub fn icon_ink(t: &ChromeTokens) -> Color32 {
-    mix(t.text, t.muted, 110)
+    if t.is_light {
+        // Light palettes: full-strength ink so glyphs don't wash out on white.
+        t.text
+    } else {
+        mix(t.text, t.muted, 110)
+    }
 }
 
 /// Positive status (connected, running).
@@ -345,11 +358,18 @@ pub fn apply_control_accent_visuals(visuals: &mut Visuals, t: &ChromeTokens) {
     let idle = t.status;
     let hover = t.hover;
     // Checked / trailing fill: lift accent_border toward white (dark) or soften (light).
+    // Light: solid accent so the white check / handle glyph has real contrast.
+    // Dark: keep the softer lifted fill.
+    // Light: frost chip with dark ink. egui takes `ui.strong()` colour from the
+    // active widget ink, so light palettes keep that ink dark (white was invisible).
     let active = if t.is_light {
-        mix(t.accent_border, Color32::WHITE, 40)
+        t.accent_soft
     } else {
         mix(t.accent_soft, t.accent_border, 140)
     };
+    // Selected text / list rows: light tint with dark ink in light palettes,
+    // never the solid accent (dark text on dark pink was unreadable).
+    let selection_fill = if t.is_light { t.accent_soft } else { active };
     let edge = Stroke::new(1.0_f32, t.accent_border);
     let handle = Stroke::new(
         1.5_f32,
@@ -370,14 +390,14 @@ pub fn apply_control_accent_visuals(visuals: &mut Visuals, t: &ChromeTokens) {
     visuals.widgets.active.fg_stroke = Stroke::new(
         2.0_f32,
         if t.is_light {
-            Color32::WHITE
+            t.text
         } else {
             mix(t.caption, Color32::WHITE, 80)
         },
     );
     visuals.widgets.open.bg_fill = active;
     visuals.widgets.open.bg_stroke = edge;
-    visuals.selection.bg_fill = active;
+    visuals.selection.bg_fill = selection_fill;
     visuals.selection.stroke = Stroke::new(1.0_f32, t.accent_border);
     visuals.slider_trailing_fill = true;
 }

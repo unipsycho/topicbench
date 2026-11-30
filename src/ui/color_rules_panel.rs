@@ -157,7 +157,6 @@ pub fn draw_popup(
                     );
                 }
                 ui.add_space(4.0);
-                ui.separator();
 
                 let mut remove: Option<String> = None;
                 let mut dirty = false;

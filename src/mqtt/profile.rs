@@ -410,6 +410,10 @@ pub struct ProfileStore {
     pub last_io: String,
     /// Set when the profile editor changed something; auto-save debounces then clears it.
     pub dirty_since: Option<std::time::Instant>,
+    /// What we know the OS keyring holds per profile id (`""` = confirmed empty).
+    /// Missing = unknown (keyring read failed or not tried) — never delete in that case,
+    /// or a locked / not-yet-started keyring at launch would wipe saved passwords.
+    keyring_known: std::collections::HashMap<String, String>,
 }
 
 impl ProfileStore {
@@ -483,14 +487,25 @@ impl ProfileStore {
             if !p.password.is_empty() {
                 // Legacy plaintext in profiles.json → keyring, then strip on resave.
                 match secrets::store_password(&p.id, &p.password) {
-                    Ok(()) => migrated += 1,
+                    Ok(()) => {
+                        self.keyring_known.insert(p.id.clone(), p.password.clone());
+                        migrated += 1;
+                    }
                     Err(e) => warnings.push(format!("{}: {e}", p.id)),
                 }
             } else {
                 match secrets::load_password(&p.id) {
-                    Ok(Some(pw)) => p.password = pw,
-                    Ok(None) => {}
-                    Err(e) => warnings.push(format!("{}: {e}", p.id)),
+                    Ok(Some(pw)) => {
+                        self.keyring_known.insert(p.id.clone(), pw.clone());
+                        p.password = pw;
+                    }
+                    Ok(None) => {
+                        self.keyring_known.insert(p.id.clone(), String::new());
+                    }
+                    Err(e) => warnings.push(format!(
+                        "{}: {e} (password left untouched in keyring)",
+                        p.id
+                    )),
                 }
             }
         }
@@ -514,12 +529,30 @@ impl ProfileStore {
     }
 
     /// Sync in-memory passwords into the OS keyring (empty → delete entry).
-    fn sync_passwords_to_keyring(&self) -> Vec<String> {
+    fn sync_passwords_to_keyring(&mut self) -> Vec<String> {
         let mut warnings = Vec::new();
         for p in self.profiles.values() {
-            if let Err(e) = secrets::store_password(&p.id, &p.password) {
-                if !p.password.is_empty() {
-                    warnings.push(format!("{}: {e}", p.name));
+            if p.password.is_empty() {
+                // Empty only means "delete" when the user cleared a password we know exists.
+                // Unknown keyring state (failed read) must never delete.
+                let had_secret = self
+                    .keyring_known
+                    .get(&p.id)
+                    .is_some_and(|known| !known.is_empty());
+                if !had_secret {
+                    continue;
+                }
+            } else if self.keyring_known.get(&p.id) == Some(&p.password) {
+                continue; // unchanged — skip the keyring round trip
+            }
+            match secrets::store_password(&p.id, &p.password) {
+                Ok(()) => {
+                    self.keyring_known.insert(p.id.clone(), p.password.clone());
+                }
+                Err(e) => {
+                    if !p.password.is_empty() {
+                        warnings.push(format!("{}: {e}", p.name));
+                    }
                 }
             }
         }
@@ -613,6 +646,53 @@ impl ProfileStore {
         id
     }
 
+    /// Copy a profile (settings, subscriptions, stickies, in-memory password) into a new
+    /// row right after the source, and select it. The password reaches the keyring on the
+    /// next save. A fixed client ID gets a `-copy` suffix so both can connect at once.
+    pub fn duplicate(&mut self, id: &str) -> Option<String> {
+        let src = self.profiles.get(id)?.clone();
+        let mut n = 1u32;
+        let new_id = loop {
+            let candidate = format!("profile-{n}");
+            if !self.profiles.contains_key(&candidate) {
+                break candidate;
+            }
+            n += 1;
+        };
+        let mut copy = src;
+        copy.id = new_id.clone();
+        copy.name = format!("{} copy", copy.name);
+        if !copy.unique_client_id && !copy.client_id.trim().is_empty() {
+            copy.client_id = format!("{}-copy", copy.client_id.trim());
+        }
+        self.profiles.insert(new_id.clone(), copy);
+        self.sync_order();
+        self.order.retain(|x| x != &new_id);
+        let at = self
+            .order
+            .iter()
+            .position(|x| x == id)
+            .map(|i| i + 1)
+            .unwrap_or(self.order.len());
+        self.order.insert(at, new_id.clone());
+        self.selected_id = Some(new_id.clone());
+        Some(new_id)
+    }
+
+    /// Move a profile one row up (`-1`) or down (`+1`). Returns true if it moved.
+    pub fn move_by(&mut self, id: &str, delta: i32) -> bool {
+        self.sync_order();
+        let Some(i) = self.order.iter().position(|x| x == id) else {
+            return false;
+        };
+        let j = i as i64 + delta as i64;
+        if j < 0 || j >= self.order.len() as i64 {
+            return false;
+        }
+        self.order.swap(i, j as usize);
+        true
+    }
+
     /// Save now if the editor left unsaved changes (used on quit / periodic app save).
     pub fn flush_if_dirty(&mut self) {
         if self.dirty_since.take().is_some() {
@@ -626,6 +706,7 @@ impl ProfileStore {
             return false;
         }
         self.order.retain(|x| x != id);
+        self.keyring_known.remove(id);
         secrets::delete_password(id);
         if self.selected_id.as_deref() == Some(id) {
             self.selected_id = self.order.first().cloned();
@@ -720,6 +801,52 @@ fn restrict_config_permissions(path: &std::path::Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A launch where the keyring couldn't be read leaves the in-memory password empty;
+    /// saving must not delete the stored secret.
+    #[test]
+    fn save_with_unknown_keyring_state_keeps_stored_password() {
+        let id = format!("tb-keep-{}", std::process::id());
+        if secrets::store_password(&id, "s3cret").is_err() {
+            return; // no keyring in this environment
+        }
+        let mut store = ProfileStore::default();
+        let mut p = ConnectionProfile::new_blank(id.clone());
+        p.password = String::new(); // failed hydrate → empty, state unknown
+        store.profiles.insert(id.clone(), p);
+        store.order.push(id.clone());
+        assert!(store.sync_passwords_to_keyring().is_empty());
+        assert_eq!(secrets::load_password(&id).unwrap().as_deref(), Some("s3cret"));
+
+        // Known secret + user clears it → deleted.
+        store.keyring_known.insert(id.clone(), "s3cret".into());
+        store.sync_passwords_to_keyring();
+        assert_eq!(secrets::load_password(&id).unwrap(), None);
+        secrets::delete_password(&id);
+    }
+
+    #[test]
+    fn duplicate_inserts_after_source_with_new_id() {
+        let mut store = ProfileStore::with_samples();
+        let ids = store.ids_in_order();
+        let first = ids[0].clone();
+        store.profiles.get_mut(&first).unwrap().password = "pw".into();
+        store.profiles.get_mut(&first).unwrap().client_id = "plc-a".into();
+        store.profiles.get_mut(&first).unwrap().unique_client_id = false;
+        let new_id = store.duplicate(&first).unwrap();
+        assert_ne!(new_id, first);
+        let order = store.ids_in_order();
+        assert_eq!(order[1], new_id);
+        let copy = &store.profiles[&new_id];
+        assert_eq!(copy.password, "pw");
+        assert_eq!(copy.client_id, "plc-a-copy");
+        assert!(copy.name.ends_with(" copy"));
+        assert_eq!(store.selected_id.as_deref(), Some(new_id.as_str()));
+
+        assert!(store.move_by(&new_id, -1));
+        assert_eq!(store.ids_in_order()[0], new_id);
+        assert!(!store.move_by(&new_id, -1));
+    }
 
     #[test]
     fn password_never_written_to_json() {

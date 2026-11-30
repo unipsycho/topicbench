@@ -15,6 +15,8 @@ use eframe::egui::{self, text::LayoutJob, text::TextFormat, Color32, Key, RichTe
 const ROW_H: f32 = 20.0;
 const ICON_PX: f32 = 16.0;
 const TIME_W: f32 = 62.0;
+/// Retain / QoS tag column (`R Q1`).
+const FLAG_W: f32 = 34.0;
 /// Fixed slots in the filter row so the ◀/▶ buttons never shift.
 const COUNT_W: f32 = 64.0;
 const TINY_SLOT: f32 = 24.0;
@@ -40,6 +42,20 @@ pub struct TrafficViewState {
     pub match_count: usize,
     /// Freeze the list on the next frame (set by ◀/▶ navigation).
     pub hold_request: bool,
+    /// Show only messages delivered with the RETAIN flag.
+    pub retained_only: bool,
+}
+
+/// Compact flag text for a traffic row: `R` when retained, `Q1`/`Q2` when QoS > 0.
+pub fn flag_text(retain: bool, qos: crate::mqtt::publish::Qos) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if retain {
+        parts.push("R".into());
+    }
+    if qos.as_u8() > 0 {
+        parts.push(format!("Q{}", qos.as_u8()));
+    }
+    parts.join(" ")
 }
 
 fn snapshot(sessions: &SessionManager, id: &Option<String>) -> Vec<TrafficLine> {
@@ -163,6 +179,13 @@ pub fn draw(
     icons::section_header_bar(ui, |ui| {
         icons::section_icon(ui, icons, "traffic");
         icons::section_title(ui, "Live traffic");
+        icons::section_help(
+            ui,
+            "Live traffic — a running log of every message on your connected brokers, one row \
+             per message: time, flags (R = retained, Q1/Q2 = QoS), topic and payload.\n\nClick a payload or topic to copy it. \
+             Scroll back through the session buffer; the list holds still while you're scrolled \
+             away from the newest rows.",
+        );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             // Right-to-left → visual order: Copy all | Pause/Play | Reset
             if icons
@@ -213,7 +236,7 @@ pub fn draw(
                     ui,
                     "clipboard_checklist",
                     false,
-                    "Copy all shown rows (topic and payload, tab-separated)",
+                    "Copy all shown rows (time, flags, topic, payload — tab-separated)",
                 )
                 .clicked()
             {
@@ -239,7 +262,7 @@ pub fn draw(
     };
     let mut nav_next = false;
     let mut nav_prev = false;
-    let any_filter = local.is_active() || filter.is_active();
+    let any_filter = local.is_active() || filter.is_active() || view.retained_only;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
         icons::tiny_image(ui, icons, "search");
@@ -274,6 +297,14 @@ pub fn draw(
             .clicked()
             {
                 nav_prev = true;
+            }
+            let r_resp = hover_tip::attach(
+                ui.add(egui::Button::new(RichText::new("R").small().strong()).small().selected(view.retained_only)),
+                "Retained only — show only messages delivered with the RETAIN flag",
+            );
+            if r_resp.clicked() {
+                view.retained_only = !view.retained_only;
+                view.current = 0;
             }
             let n = view.match_count;
             let label = if !any_filter {
@@ -344,6 +375,7 @@ pub fn draw(
         .into_iter()
         .filter(|l| filter.matches(&l.topic, Some(&l.payload)))
         .filter(|l| local.matches(&l.topic, Some(&l.payload)))
+        .filter(|l| !view.retained_only || l.retain)
         .collect();
 
     // ◀/▶ walk the matching rows (newest first); freeze the list so rows don't shift.
@@ -386,7 +418,16 @@ pub fn draw(
     if copy_all {
         let text = lines
             .iter()
-            .map(|l| format!("{}\t{}", l.topic, l.payload))
+            .map(|l| {
+                let flags = flag_text(l.retain, l.qos);
+                format!(
+                    "{}\t{}\t{}\t{}",
+                    l.at.format("%H:%M:%S"),
+                    flags,
+                    l.topic,
+                    l.payload
+                )
+            })
             .collect::<Vec<_>>()
             .join("\n");
         ui.ctx().copy_text(text);
@@ -481,6 +522,38 @@ pub fn draw(
                 });
                 painter.galley(egui::pos2(x, cy - tg.size().y * 0.5), tg, CHROME_MUTED());
                 x += TIME_W;
+
+                // Retain / QoS tags (fixed column so topics stay aligned).
+                let flag_rect = egui::Rect::from_min_size(
+                    egui::pos2(x, rect.top()),
+                    egui::vec2(FLAG_W, ROW_H),
+                );
+                let mut fx = x;
+                let small = egui::TextStyle::Small.resolve(ui.style());
+                if line.retain {
+                    let accent = CHROME_ACCENT_BORDER();
+                    let g = ui.fonts(|f| f.layout_no_wrap("R".into(), small.clone(), accent));
+                    let w = g.size().x;
+                    painter.galley(egui::pos2(fx, cy - g.size().y * 0.5), g, accent);
+                    fx += w + 4.0;
+                }
+                if line.qos.as_u8() > 0 {
+                    let g = ui.fonts(|f| {
+                        f.layout_no_wrap(format!("Q{}", line.qos.as_u8()), small.clone(), CHROME_MUTED())
+                    });
+                    painter.galley(egui::pos2(fx, cy - g.size().y * 0.5), g, CHROME_MUTED());
+                }
+                if line.retain || line.qos.as_u8() > 0 {
+                    let _ = hover_tip::attach(
+                        ui.interact(flag_rect, ui.id().with(("tr_flags", i)), Sense::hover()),
+                        format!(
+                            "{}QoS {} as delivered (the lower of the publisher's QoS and your subscription QoS)",
+                            if line.retain { "Retained message · " } else { "" },
+                            line.qos.as_u8()
+                        ),
+                    );
+                }
+                x += FLAG_W;
 
                 // Topic (≤ 45% of the row), click = copy topic.
                 let topic_max = ((rect.right() - x) * 0.45).max(60.0);

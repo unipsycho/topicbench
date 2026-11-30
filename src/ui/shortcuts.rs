@@ -107,6 +107,9 @@ pub const BINDINGS: &[Binding] = &[
     Binding {
         keys: "Tab / Shift+Tab",
         action: "Move focus through interactive controls",
+    },    Binding {
+        keys: "Right-click",
+        action: "Actions menu on a topic, folder or profile",
     },
 ];
 

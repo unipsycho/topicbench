@@ -201,7 +201,12 @@ pub fn draw(
     icons::section_header_bar(ui, |ui| {
         icons::section_icon(ui, icons, "json_payload");
         icons::section_title(ui, "Payload");
-        icons::section_help(ui, "Live Value view for the selected topic.");
+        icons::section_help(
+            ui,
+            "Payload — the latest message for the topic selected in the Topic tree.\n\n\
+             Scrub back through earlier messages with ← / → or the arrow buttons. \
+             Click the live tip to resume following new messages.",
+        );
     });
 
     ui.add_space(4.0);
@@ -420,7 +425,6 @@ fn draw_topic_body(
                 {
                     **delete_hierarchy = true;
                 }
-                let clear_dlg = egui::Id::new(("dlg_clear_retained", profile_id, topic));
                 let connected = sessions
                     .open
                     .get(profile_id)
@@ -430,33 +434,31 @@ fn draw_topic_body(
                         ui,
                         "retained_message",
                         !connected,
-                        "Clear retained message on broker",
+                        "Clear retained message(s) on broker (a parent topic asks first and clears everything beneath it)",
                     )
                     .clicked()
                     && connected
                 {
-                    let broker = profile_name.to_string();
-                    let t = topic.to_string();
-                    crate::ui::native_dialog::begin_message(ui.ctx(), clear_dlg, move |d| {
-                        d.set_level(rfd::MessageLevel::Warning)
-                            .set_title("Clear retained on broker")
-                            .set_description(format!(
-                                "Publish empty retained to clear this topic on the broker?\n\n{broker}\n{t}"
-                            ))
-                            .set_buttons(rfd::MessageButtons::YesNo)
-                    });
-                }
-                if let Some(r) = crate::ui::native_dialog::poll_message(ui.ctx(), clear_dlg) {
-                    let yes = match &r {
-                        rfd::MessageDialogResult::Yes => true,
-                        rfd::MessageDialogResult::Custom(s) => s.eq_ignore_ascii_case("yes"),
-                        _ => false,
-                    };
-                    if yes {
+                    let is_branch = sessions
+                        .open
+                        .get(profile_id)
+                        .and_then(|s| s.topic_tree.root.node_at(topic))
+                        .is_some_and(|n| !n.children.is_empty());
+                    if is_branch {
+                        // A parent topic: clear every retained message beneath it, after confirming.
+                        if let Err(e) = crate::ui::clear_retained::request_branch(
+                            ui.ctx(),
+                            sessions,
+                            profile_id,
+                            profile_name,
+                            topic,
+                        ) {
+                            *status = e;
+                        }
+                    } else {
                         match sessions.clear_retained(profile_id, topic) {
                             Ok(()) => {
-                                *status =
-                                    format!("Cleared retained → {profile_name} {topic}");
+                                *status = format!("Cleared retained → {profile_name} {topic}");
                             }
                             Err(e) => {
                                 *status = format!("Clear retained failed: {e}");

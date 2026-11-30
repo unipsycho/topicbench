@@ -180,12 +180,11 @@ impl MqttMonitorApp {
         });
     }
 
-    /// Floating Simulation window (docked UI paints inside the central column).
+    /// Floating Simulation window.
     pub(super) fn draw_simulation_panel(&mut self, ctx: &egui::Context) {
         let licensed = crate::pro::has(crate::pro::Entitlement::Simulation);
         let was_open = self.simulation_open;
-        let was_float = self.simulation_floating;
-        if self.simulation_open && self.simulation_floating {
+        if self.simulation_open {
             let seed = Self::vp_seed(
                 &mut self.vp_seeds.simulation,
                 self.settings.window_simulation,
@@ -194,7 +193,6 @@ impl MqttMonitorApp {
             simulation_panel::draw(
                 ctx,
                 &mut self.simulation_open,
-                &mut self.simulation_floating,
                 licensed,
                 &mut self.sim_client,
                 &self.sessions,
@@ -208,7 +206,7 @@ impl MqttMonitorApp {
         } else {
             self.vp_seeds.simulation = None;
         }
-        if self.simulation_open != was_open || self.simulation_floating != was_float {
+        if self.simulation_open != was_open {
             self.persist_panels();
         }
     }
@@ -243,8 +241,6 @@ impl MqttMonitorApp {
         let tip_out = shortcuts::tip("Decrease font size (−4 steps from default)", "Ctrl+-");
         let tip_in =
             shortcuts::tip("Increase font size (+5 steps from default)", "Ctrl+= / Ctrl++");
-        // Quiet chrome pad — same App tint as Settings (tracks Latte / Classic).
-        ui.painter().rect_filled(ui.max_rect(), 3.0, TINT_APP());
         ui.allocate_ui_with_layout(
             egui::vec2(icons::ZOOM_STACK_W, icons::CMD_H),
             egui::Layout::top_down(egui::Align::Center),
@@ -372,7 +368,9 @@ impl MqttMonitorApp {
 
         // Left: brand → groups → Stats (Stats right-aligned inside left rect).
         ui.allocate_new_ui(egui::UiBuilder::new().max_rect(left_rect), |ui| {
-            ui.set_clip_rect(left_rect);
+            // Clip to the band plus a few px vertically: an exact-height clip shaved
+            // the bottom stroke and rounded corners off each ribbon group card.
+            ui.set_clip_rect(left_rect.expand2(egui::vec2(0.0, 3.0)));
             // Center brand + groups in the shared RIBBON_ROW_H band (flush tops/bottoms).
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 ui.set_height(brand_h);
@@ -592,31 +590,6 @@ impl MqttMonitorApp {
                             if (traffic_h - self.settings.live_traffic_height).abs() > 0.5 {
                                 self.settings.live_traffic_height = traffic_h;
                                 let _ = self.settings.save();
-                            }
-                            ui.add_space(8.0);
-                        }
-
-                        // Wide Simulation docks in the middle column (not a side panel).
-                        if self.simulation_open && !self.simulation_floating {
-                            let licensed =
-                                crate::pro::has(crate::pro::Entitlement::Simulation);
-                            let was_open = self.simulation_open;
-                            let was_float = self.simulation_floating;
-                            crate::ui::icons::panel_card(ui, |ui| simulation_panel::draw_docked(
-                                ui,
-                                &mut self.simulation_open,
-                                &mut self.simulation_floating,
-                                licensed,
-                                &mut self.sim_client,
-                                &self.sessions,
-                                &self.profiles,
-                                &self.icons,
-                                &mut self.status,
-                            ));
-                            if self.simulation_open != was_open
-                                || self.simulation_floating != was_float
-                            {
-                                self.persist_panels();
                             }
                             ui.add_space(8.0);
                         }

@@ -10,7 +10,7 @@ use crate::mqtt::topic_tree::TopicNode;
 use crate::ui::flash;
 use crate::ui::hover_tip;
 use crate::ui::icons::{
-    self, IconSet, CHROME_ACCENT_BORDER, CHROME_ACCENT_SOFT, CHROME_MUTED, TINY_ICON,
+    self, IconSet, CHROME_ACCENT_BORDER, CHROME_MUTED, TINY_ICON,
 };
 use crate::ui::json_view;
 use crate::ui::search_bar::SearchFilter;
@@ -23,6 +23,46 @@ use std::time::{Duration, Instant};
 const TREE_HOVER_DELAY: Duration = Duration::from_millis(500);
 
 /// Exclusive temp key for the one open tree payload/topic tip.
+static SHOW_RATES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Mirror of `AppSettings::show_message_rates` (set by the app each frame).
+pub fn set_show_rates(on: bool) {
+    SHOW_RATES.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// `12/s`, `0.3/s`, `1.2k/s` — `None` when idle or rates are hidden.
+fn rate_text(rate: f32) -> Option<String> {
+    if !SHOW_RATES.load(std::sync::atomic::Ordering::Relaxed)
+        || rate < crate::mqtt::topic_tree::RATE_MIN_SHOWN
+    {
+        return None;
+    }
+    Some(if rate >= 1000.0 {
+        format!("{:.1}k/s", rate / 1000.0)
+    } else if rate >= 10.0 {
+        format!("{rate:.0}/s")
+    } else {
+        format!("{rate:.1}/s")
+    })
+}
+
+/// Muted rate label (RTL slot in leaf rows, inline on folder headers).
+fn rate_label(ui: &mut egui::Ui, rate: f32) {
+    let Some(text) = rate_text(rate) else {
+        return;
+    };
+    let small = egui::TextStyle::Small.resolve(ui.style());
+    let font = FontId::monospace((small.size * 0.95).max(8.0));
+    let resp = ui.add(
+        egui::Label::new(RichText::new(text).font(font).color(CHROME_MUTED()))
+            .selectable(false),
+    );
+    let _ = hover_tip::attach_at_pointer(
+        resp,
+        "Messages per second over the last ~5 s, including all subtopics",
+    );
+}
+
 fn hover_active_key() -> egui::Id {
     egui::Id::new("topic_tree_hover_active")
 }
@@ -34,9 +74,188 @@ pub fn dismiss_hover_tips(ctx: &egui::Context) {
     });
 }
 
+/// What a topic-tree right-click menu asked for (applied after the row is drawn).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MenuChoice {
+    CopyTopic,
+    CopyFilter,
+    CopyPayload,
+    ToggleSticky,
+    Publish,
+    ClearRetained,
+    ClearRetainedBranch,
+    ExpandAll,
+    CollapseAll,
+    ToggleBookmark,
+    Remove,
+}
+
+/// Actions that need `&mut SessionManager`, run after the tree borrow ends.
+#[derive(Clone, Debug)]
+enum TreeDeferred {
+    Remove { profile_id: String, topic: String },
+    ClearBranch { profile_id: String, profile_name: String, branch: String },
+}
+
+fn deferred_key() -> egui::Id {
+    egui::Id::new("topic_tree_menu_deferred")
+}
+
+fn defer(ctx: &egui::Context, action: TreeDeferred) {
+    ctx.data_mut(|d| d.insert_temp(deferred_key(), action));
+}
+
+/// Apply a deferred menu action for this broker (called after `draw_node`).
+fn apply_deferred(
+    ctx: &egui::Context,
+    profile_id: &str,
+    sessions: &mut SessionManager,
+    pins: &mut PinBoard,
+    status: &mut String,
+) {
+    let Some(action) = ctx.data(|d| d.get_temp::<TreeDeferred>(deferred_key())) else {
+        return;
+    };
+    let pid = match &action {
+        TreeDeferred::Remove { profile_id, .. } | TreeDeferred::ClearBranch { profile_id, .. } => {
+            profile_id.clone()
+        }
+    };
+    if pid != profile_id {
+        return;
+    }
+    ctx.data_mut(|d| d.remove::<TreeDeferred>(deferred_key()));
+    match action {
+        TreeDeferred::Remove { profile_id, topic } => {
+            if pins
+                .last_tree_focus
+                .as_ref()
+                .is_some_and(|(p, _, t)| *p == profile_id && (t == &topic || t.starts_with(&format!("{topic}/"))))
+            {
+                pins.last_tree_focus = None;
+            }
+            if let Some(session) = sessions.open.get_mut(&profile_id) {
+                *status = if session.topic_tree.remove_hierarchy(&topic) {
+                    format!("Removed from tree (local only): {topic}")
+                } else {
+                    format!("Topic not in tree: {topic}")
+                };
+            }
+        }
+        TreeDeferred::ClearBranch {
+            profile_id,
+            profile_name,
+            branch,
+        } => {
+            if let Err(e) = crate::ui::clear_retained::request_branch(
+                ctx,
+                sessions,
+                &profile_id,
+                &profile_name,
+                &branch,
+            ) {
+                *status = e;
+            }
+        }
+    }
+}
+
+/// Right-click menu for a topic that carries a payload (leaf, or a folder's own value row).
+fn leaf_menu(
+    ui: &mut egui::Ui,
+    sticky: bool,
+    retained: bool,
+    has_payload: bool,
+    bookmarked: Option<bool>,
+) -> Option<MenuChoice> {
+    dismiss_hover_tips(ui.ctx());
+    let mut pick = None;
+    if ui.button("Copy topic").clicked() {
+        pick = Some(MenuChoice::CopyTopic);
+    }
+    if ui.add_enabled(has_payload, egui::Button::new("Copy payload")).clicked() {
+        pick = Some(MenuChoice::CopyPayload);
+    }
+    ui.separator();
+    if ui.button(if sticky { "Remove sticky" } else { "Pin sticky" }).clicked() {
+        pick = Some(MenuChoice::ToggleSticky);
+    }
+    if let Some(b) = bookmarked {
+        if ui.button(if b { "Remove bookmark" } else { "Add bookmark" }).clicked() {
+            pick = Some(MenuChoice::ToggleBookmark);
+        }
+    }
+    if ui.button("Publish to this topic…").clicked() {
+        pick = Some(MenuChoice::Publish);
+    }
+    ui.separator();
+    let clear = ui.add_enabled(retained, egui::Button::new("Clear retained on broker"));
+    let clear = if retained {
+        clear
+    } else {
+        clear.on_disabled_hover_text("Last message on this topic wasn't retained")
+    };
+    if clear.clicked() {
+        pick = Some(MenuChoice::ClearRetained);
+    }
+    if ui.button("Remove from tree (local only)").clicked() {
+        pick = Some(MenuChoice::Remove);
+    }
+    if pick.is_some() {
+        ui.close_menu();
+    }
+    pick
+}
+
+/// Right-click menu for a folder (branch) header.
+fn branch_menu(ui: &mut egui::Ui, retained_count: usize, bookmarked: Option<bool>) -> Option<MenuChoice> {
+    dismiss_hover_tips(ui.ctx());
+    let mut pick = None;
+    if ui.button("Copy topic path").clicked() {
+        pick = Some(MenuChoice::CopyTopic);
+    }
+    if ui.button("Copy as filter (path/#)").clicked() {
+        pick = Some(MenuChoice::CopyFilter);
+    }
+    ui.separator();
+    if ui.button("Expand all").clicked() {
+        pick = Some(MenuChoice::ExpandAll);
+    }
+    if ui.button("Collapse all").clicked() {
+        pick = Some(MenuChoice::CollapseAll);
+    }
+    if let Some(b) = bookmarked {
+        if ui.button(if b { "Remove bookmark" } else { "Add bookmark" }).clicked() {
+            pick = Some(MenuChoice::ToggleBookmark);
+        }
+    }
+    ui.separator();
+    let label = if retained_count > 0 {
+        format!("Clear retained in branch ({retained_count})…")
+    } else {
+        "Clear retained in branch…".to_string()
+    };
+    let clear = ui.add_enabled(retained_count > 0, egui::Button::new(label));
+    let clear = if retained_count > 0 {
+        clear
+    } else {
+        clear.on_disabled_hover_text("No retained messages seen under this branch")
+    };
+    if clear.clicked() {
+        pick = Some(MenuChoice::ClearRetainedBranch);
+    }
+    if ui.button("Remove branch from tree (local only)").clicked() {
+        pick = Some(MenuChoice::Remove);
+    }
+    if pick.is_some() {
+        ui.close_menu();
+    }
+    pick
+}
+
 /// Soft fill behind the selected tree row (Payload panel target).
 fn select_fill() -> Color32 {
-    crate::ui::icons::CHROME_ACCENT_SOFT()
+    crate::ui::icons::CHROME_SELECT_WASH()
 }
 
 /// Row-action glyph visibility at rest (full on row hover / when active).
@@ -71,20 +290,23 @@ pub fn draw(
         icons::section_title(ui, "Topic tree");
         icons::section_help(
             ui,
-            "Single-click selects for Payload. Double-click a parent to expand/collapse. Double-click a topic/payload row to fill Publish.",
+            "Topic tree — every topic seen on your connected brokers, nested by path.\n\n\
+             Click a topic to select it for the Payload panel. Double-click a parent to \
+             expand or collapse it. Double-click a topic or payload row to fill the Publish form.\n\n\
+             Pin topics as sticky from their row to keep them in Sticky topics.",
         );
         if export_ok {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 // Far right: Import then Export (RTL → Export appears rightmost).
                 if icons
-                    .tiny(ui, "export", false, "Export topic tree JSON")
+                    .tiny_header(ui, "export", false, "Export topic tree JSON")
                     .clicked()
                 {
                     *tree_export_open = true;
                 }
                 if icons
-                    .tiny(ui, "import", false, "Import topic tree JSON (republish)")
+                    .tiny_header(ui, "import", false, "Import topic tree JSON (republish)")
                     .clicked()
                 {
                     tree_import.open = true;
@@ -359,7 +581,7 @@ fn draw_broker_block(
                 let rec_icon = if recording { "record_red" } else { "record" };
                 // Off-thread save dialog — cancel keeps recording running.
                 let rec_dlg = egui::Id::new("dlg_tree_record").with(profile_id);
-                if icons.tiny(ui, rec_icon, recording, &tip).clicked() {
+                if icons.tiny_header(ui, rec_icon, false, &tip).clicked() {
                     if recording {
                         let name = crate::pro::recording::RecordingStore::default_filename(
                             profile_name.as_str(),
@@ -461,6 +683,7 @@ fn draw_broker_block(
         color_rules,
         scroll_to,
     );
+    apply_deferred(ui.ctx(), profile_id, sessions, pins, status);
 }
 
 /// Stable id for a tree collapsing node (independent of UI nesting).
@@ -667,6 +890,8 @@ fn draw_node(
                 if !was_open && subtree > 0 {
                     revision_count_label(ui, subtree);
                 }
+                ui.add_space(4.0);
+                rate_label(ui, child.rate_ema);
                 (toggle_resp, label_resp)
             });
             // Pulse inside the header row rect — layout size stays constant.
@@ -680,6 +905,58 @@ fn draw_node(
                 scroll_to,
             );
             let (toggle_resp, label_resp) = header_row.inner;
+
+            // Right-click folder → branch actions.
+            let bookmarked = crate::pro::has(crate::pro::Entitlement::TopicBookmarks)
+                .then(|| bookmarks.is_bookmarked(profile_id, &child_path));
+            let mut branch_pick = None;
+            label_resp.context_menu(|ui| {
+                // Count lazily — only while the menu is open.
+                let n = child.clearable_leaves(&child_path).len();
+                branch_pick = branch_menu(ui, n, bookmarked);
+            });
+            match branch_pick {
+                Some(MenuChoice::CopyTopic) => {
+                    ui.ctx().copy_text(child_path.clone());
+                    *status = format!("Copied topic: {child_path}");
+                }
+                Some(MenuChoice::CopyFilter) => {
+                    let f = format!("{child_path}/#");
+                    ui.ctx().copy_text(f.clone());
+                    *status = format!("Copied filter: {f}");
+                }
+                Some(MenuChoice::ExpandAll) => {
+                    apply_tree_toggle(ui.ctx(), id, true, profile_id, &child_path, child);
+                    state.set_open(true);
+                }
+                Some(MenuChoice::CollapseAll) => {
+                    apply_tree_toggle(ui.ctx(), id, false, profile_id, &child_path, child);
+                    state.set_open(false);
+                }
+                Some(MenuChoice::ToggleBookmark) => {
+                    let on = bookmarks.toggle(profile_id, &child_path);
+                    *status = format!(
+                        "{} bookmark: {child_path}",
+                        if on { "Added" } else { "Removed" }
+                    );
+                }
+                Some(MenuChoice::ClearRetainedBranch) => defer(
+                    ui.ctx(),
+                    TreeDeferred::ClearBranch {
+                        profile_id: profile_id.to_string(),
+                        profile_name: profile_name.to_string(),
+                        branch: child_path.clone(),
+                    },
+                ),
+                Some(MenuChoice::Remove) => defer(
+                    ui.ctx(),
+                    TreeDeferred::Remove {
+                        profile_id: profile_id.to_string(),
+                        topic: child_path.clone(),
+                    },
+                ),
+                _ => {}
+            }
 
             // Double-click folder row → flip open + whole subtree.
             // ▶ single-click toggles this node; on a double-click the first click already
@@ -831,6 +1108,12 @@ fn leaf_row(
     scroll_to: &mut Option<(String, String)>,
 ) {
     let mut dbl = false;
+    let mut menu_pick: Option<MenuChoice> = None;
+    let menu_sticky = pins.is_sticky(profile_id, full_topic);
+    let menu_bookmarked = crate::pro::has(crate::pro::Entitlement::TopicBookmarks)
+        .then(|| bookmarks.is_bookmarked(profile_id, full_topic));
+    let menu_retained =
+        node.last_retain && node.last_payload_bytes.as_ref().is_some_and(|b| !b.is_empty());
     let selected = is_selected(pins, profile_id, full_topic);
     let payload = node.last_payload.as_deref().unwrap_or("");
     // Pro color rules: cached first-match style (paint path; not on MQTT ingest).
@@ -924,6 +1207,10 @@ fn leaf_row(
             // and digits cannot be stolen/clipped by the payload strip.
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 revision_count_label(ui, msg_count);
+                // A folder's own value row: the folder header already shows the subtree rate.
+                if node.children.is_empty() {
+                    rate_label(ui, node.rate_ema);
+                }
 
                 // Middle: gray topic · = · copy-payload · highlighted data.
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -946,6 +1233,15 @@ fn leaf_row(
                     } else if topic_resp.clicked() {
                         select_topic(pins, profile_id, profile_name, full_topic);
                     }
+                    topic_resp.context_menu(|ui| {
+                        menu_pick = leaf_menu(
+                            ui,
+                            menu_sticky,
+                            menu_retained,
+                            !payload.is_empty(),
+                            menu_bookmarked,
+                        );
+                    });
                     // No topic-name hover tip — copy-topic button is enough; tip blocked selection.
 
                     if show_copy_payload {
@@ -1002,6 +1298,17 @@ fn leaf_row(
                         } else if data_resp.clicked() {
                             select_topic(pins, profile_id, profile_name, full_topic);
                         }
+                        data_resp.context_menu(|ui| {
+                            if let Some(p) = leaf_menu(
+                                ui,
+                                menu_sticky,
+                                menu_retained,
+                                true,
+                                menu_bookmarked,
+                            ) {
+                                menu_pick = Some(p);
+                            }
+                        });
                         scrollable_hover(
                             ui,
                             &data_resp,
@@ -1040,6 +1347,50 @@ fn leaf_row(
     }
     if hovered_now != (row_hot > 0.5) {
         ui.ctx().request_repaint();
+    }
+
+    match menu_pick {
+        Some(MenuChoice::CopyTopic) => {
+            ui.ctx().copy_text(full_topic.to_string());
+            *status = format!("Copied topic: {full_topic}");
+        }
+        Some(MenuChoice::CopyPayload) => {
+            let copy = json_view::try_pretty_json(payload).unwrap_or_else(|| payload.to_string());
+            ui.ctx().copy_text(copy);
+            *status = "Copied payload".into();
+        }
+        Some(MenuChoice::ToggleSticky) => {
+            select_topic(pins, profile_id, profile_name, full_topic);
+            if menu_sticky {
+                pins.unpin(profile_id, full_topic);
+                profiles.set_sticky_and_save(profile_id, full_topic, false);
+            } else {
+                pins.pin(profile_id, profile_name, full_topic);
+                profiles.set_sticky_and_save(profile_id, full_topic, true);
+                if let Some(payload) = &node.last_payload {
+                    if let Some(s) = pins.items.get_mut(&PinBoard::key(profile_id, full_topic)) {
+                        s.last_payload = payload.clone();
+                        s.message_count = node.message_count;
+                    }
+                }
+            }
+        }
+        Some(MenuChoice::ToggleBookmark) => {
+            let on = bookmarks.toggle(profile_id, full_topic);
+            *status = format!("{} bookmark: {full_topic}", if on { "Added" } else { "Removed" });
+        }
+        Some(MenuChoice::Publish) => dbl = true,
+        Some(MenuChoice::ClearRetained) => {
+            crate::ui::clear_retained::request_topic(ui.ctx(), profile_id, profile_name, full_topic);
+        }
+        Some(MenuChoice::Remove) => defer(
+            ui.ctx(),
+            TreeDeferred::Remove {
+                profile_id: profile_id.to_string(),
+                topic: full_topic.to_string(),
+            },
+        ),
+        _ => {}
     }
 
     // Double-click leaf / payload row → Publish (also select for Payload).
@@ -1318,16 +1669,12 @@ pub fn draw_export_modal(
                                 .fit_to_exact_size(egui::vec2(TINY_ICON, TINY_ICON)),
                             RichText::new("Export…").strong(),
                         )
-                        .fill(CHROME_ACCENT_SOFT())
-                        .stroke(egui::Stroke::new(1.0_f32, CHROME_ACCENT_BORDER()))
                         .min_size(egui::vec2(120.0, 32.0)),
                     )
                 } else {
                     ui.add_enabled(
                         can_sel,
                         egui::Button::new(RichText::new("Export…").strong())
-                            .fill(CHROME_ACCENT_SOFT())
-                            .stroke(egui::Stroke::new(1.0_f32, CHROME_ACCENT_BORDER()))
                             .min_size(egui::vec2(120.0, 32.0)),
                     )
                 };
@@ -1779,16 +2126,12 @@ pub fn draw_import_modal(
                                 .fit_to_exact_size(egui::vec2(TINY_ICON, TINY_ICON)),
                             RichText::new(import_label).strong(),
                         )
-                        .fill(CHROME_ACCENT_SOFT())
-                        .stroke(egui::Stroke::new(1.0_f32, CHROME_ACCENT_BORDER()))
                         .min_size(egui::vec2(128.0, CTRL_H)),
                     )
                 } else {
                     ui.add_enabled(
                         can_import,
                         egui::Button::new(RichText::new(import_label).strong())
-                            .fill(CHROME_ACCENT_SOFT())
-                            .stroke(egui::Stroke::new(1.0_f32, CHROME_ACCENT_BORDER()))
                             .min_size(egui::vec2(128.0, CTRL_H)),
                     )
                 };

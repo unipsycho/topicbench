@@ -38,6 +38,8 @@ pub struct TopicNode {
     pub last_payload_utf8: bool,
     /// MQTT RETAIN flag from the last message on this leaf.
     pub last_retain: bool,
+    /// Delivered QoS of the last message on this leaf.
+    pub last_qos: crate::mqtt::publish::Qos,
     /// MQTT 5 properties from the last message (empty when none / MQTT 3.1.1).
     pub last_props: MqttMsgProps,
     pub message_count: u64,
@@ -46,6 +48,10 @@ pub struct TopicNode {
     pub last_update: Option<Instant>,
     /// Timed full payloads for Payload scrub (oldest → newest).
     pub payload_history: VecDeque<(Instant, String)>,
+    /// Smoothed messages/second for this node and everything under it (see `tick_rates`).
+    pub rate_ema: f32,
+    /// Subtree message total at the previous rate tick.
+    pub count_at_tick: u64,
 }
 
 impl TopicNode {
@@ -108,6 +114,58 @@ impl TopicNode {
         node.last_payload_utf8 = true;
         node.last_retain = false;
         true
+    }
+
+    /// Full topics of retained, non-empty leaves at or under `branch` (exact segment walk,
+    /// so topics with empty segments like `/a` resolve the same way `observe_n` built them).
+    pub fn clearable_leaves_under(&self, branch: &str) -> Vec<String> {
+        let mut node = self;
+        for part in branch.split('/') {
+            match node.children.get(part) {
+                Some(n) => node = n,
+                None => return Vec::new(),
+            }
+        }
+        node.clearable_leaves(branch)
+    }
+
+    pub fn retained_leaves_under(&self, branch: &str) -> Vec<String> {
+        let mut node = self;
+        for part in branch.split('/') {
+            match node.children.get(part) {
+                Some(n) => node = n,
+                None => return Vec::new(),
+            }
+        }
+        node.retained_leaves(branch)
+    }
+
+    /// Full topics of retained, non-empty leaves at or under this node, whose own full
+    /// topic is `path`.
+    pub fn retained_leaves(&self, path: &str) -> Vec<String> {
+        self.leaves_with_body(path, true)
+    }
+
+    /// Every topic at or under this node that currently shows a value, whether or not the
+    /// broker flagged it retained. Brokers deliver live publishes with RETAIN=false even when
+    /// a retained copy is stored, so the flag alone misses topics a publisher keeps refreshing.
+    pub fn clearable_leaves(&self, path: &str) -> Vec<String> {
+        self.leaves_with_body(path, false)
+    }
+
+    fn leaves_with_body(&self, path: &str, retained_only: bool) -> Vec<String> {
+        let mut out = Vec::new();
+        fn walk(node: &TopicNode, path: &str, only: bool, out: &mut Vec<String>) {
+            let has_body = node.last_payload_bytes.as_ref().is_some_and(|b| !b.is_empty());
+            if has_body && (node.last_retain || !only) {
+                out.push(path.to_string());
+            }
+            for (seg, child) in &node.children {
+                walk(child, &format!("{path}/{seg}"), only, out);
+            }
+        }
+        walk(self, path, retained_only, &mut out);
+        out
     }
 
     /// Mutable walk to a topic path.
@@ -175,13 +233,68 @@ impl TopicNode {
     }
 }
 
+/// How often subtree message rates are recomputed.
+pub const RATE_TICK: Duration = Duration::from_secs(1);
+/// EMA time constant for tree message rates (reacts faster than the ribbon's 20 s).
+pub const RATE_TAU_SECS: f32 = 5.0;
+/// Rates below this read as idle (no label, snapped to 0).
+pub const RATE_MIN_SHOWN: f32 = 0.05;
+
 /// Root of the topic tree for one profile/session.
 #[derive(Clone, Debug, Default)]
 pub struct TopicTree {
     pub root: TopicNode,
+    /// When rates were last ticked (`None` until the first tick seeds the baselines).
+    last_rate_tick: Option<Instant>,
+}
+
+impl TopicNode {
+    /// Post-order walk: update each node's subtree total baseline and rate EMA.
+    /// Returns this node's subtree message total.
+    fn tick_rates(&mut self, dt_secs: f32, alpha: f32, seed: bool) -> u64 {
+        let mut total = self.message_count;
+        for child in self.children.values_mut() {
+            total = total.saturating_add(child.tick_rates(dt_secs, alpha, seed));
+        }
+        if seed {
+            self.rate_ema = 0.0;
+        } else {
+            // Pruned subtrees shrink the total — treat as zero new traffic, not negative.
+            let inst = total.saturating_sub(self.count_at_tick) as f32 / dt_secs;
+            self.rate_ema += alpha * (inst - self.rate_ema);
+            if self.rate_ema < RATE_MIN_SHOWN * 0.5 {
+                self.rate_ema = 0.0;
+            }
+        }
+        self.count_at_tick = total;
+        total
+    }
 }
 
 impl TopicTree {
+    /// Recompute per-node message rates at most once per [`RATE_TICK`]. Returns true when a
+    /// tick ran (callers may repaint).
+    pub fn tick_rates(&mut self, now: Instant) -> bool {
+        match self.last_rate_tick {
+            None => {
+                self.root.tick_rates(1.0, 0.0, true);
+                self.last_rate_tick = Some(now);
+                true
+            }
+            Some(last) => {
+                let dt = now.saturating_duration_since(last);
+                if dt < RATE_TICK {
+                    return false;
+                }
+                let dt_secs = dt.as_secs_f32().max(0.001);
+                let alpha = 1.0 - (-dt_secs / RATE_TAU_SECS).exp();
+                self.root.tick_rates(dt_secs, alpha, false);
+                self.last_rate_tick = Some(now);
+                true
+            }
+        }
+    }
+
     pub fn observe(&mut self, topic: &str, payload: &str, retain: bool, now: Instant) {
         self.root.observe(topic, payload, retain, now);
     }
@@ -236,6 +349,66 @@ mod tests {
             Some("21.5")
         );
         assert!(tree.root.node_at("missing").is_none());
+    }
+
+    #[test]
+    fn retained_leaves_under_collects_branch() {
+        let mut root = TopicNode::default();
+        let now = Instant::now();
+        root.observe("a/b/c", "1", true, now);
+        root.observe("a/b/d", "2", false, now);
+        root.observe("a/b", "3", true, now);
+        root.observe("a/x/y", "4", true, now);
+        root.observe("a/b/e", "", true, now);
+        let mut got = root.retained_leaves_under("a/b");
+        got.sort();
+        assert_eq!(got, vec!["a/b".to_string(), "a/b/c".to_string()]);
+        assert!(root.retained_leaves_under("nope").is_empty());
+    }
+
+    /// `cargo test --release tick_rates_100k -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn tick_rates_100k_nodes_timing() {
+        let mut tree = TopicTree::default();
+        let t0 = Instant::now();
+        for i in 0..100_000u32 {
+            let topic = format!("site{}/line{}/dev{}/m{}", i % 10, i % 100, i % 1000, i);
+            tree.observe_n(&topic, "1", false, t0, 1, None, None, true);
+        }
+        tree.tick_rates(t0);
+        let start = Instant::now();
+        tree.tick_rates(t0 + RATE_TICK);
+        let took = start.elapsed();
+        eprintln!("tick_rates over 100k leaves: {took:?}");
+    }
+
+    #[test]
+    fn tick_rates_converge_sum_and_decay() {
+        let mut tree = TopicTree::default();
+        let t0 = Instant::now();
+        tree.observe_n("a/x", "1", false, t0, 1, None, None, true);
+        tree.observe_n("a/y", "1", false, t0, 1, None, None, true);
+        assert!(tree.tick_rates(t0));
+        assert!(!tree.tick_rates(t0 + Duration::from_millis(500)));
+        // 10 msg/s on a/x and 5 msg/s on a/y for 30 s.
+        for s in 1..=30u64 {
+            let t = t0 + Duration::from_secs(s);
+            tree.observe_n("a/x", "1", false, t, 10, None, None, true);
+            tree.observe_n("a/y", "1", false, t, 5, None, None, true);
+            tree.tick_rates(t);
+        }
+        let a = &tree.root.children["a"];
+        let x = a.children["x"].rate_ema;
+        let y = a.children["y"].rate_ema;
+        assert!((x - 10.0).abs() < 0.5, "x={x}");
+        assert!((y - 5.0).abs() < 0.5, "y={y}");
+        assert!((a.rate_ema - (x + y)).abs() < 0.01);
+        // Idle for a minute → decays to 0.
+        for s in 31..=90u64 {
+            tree.tick_rates(t0 + Duration::from_secs(s));
+        }
+        assert_eq!(tree.root.children["a"].rate_ema, 0.0);
     }
 
     #[test]

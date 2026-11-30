@@ -6,12 +6,11 @@ use crate::mqtt::settings::{
 };
 use crate::pro::{self, machine_id};
 use crate::ui::icons::{
-    self, IconSet, CHROME_ACCENT_BORDER, CHROME_ACCENT_SOFT, CHROME_MUTED, CHROME_SECTION,
-    CHROME_TEXT,
+    IconSet, CHROME_ACCENT_BORDER, CHROME_MUTED, CHROME_SECTION, CHROME_TEXT,
 };
 use crate::ui::shortcuts;
 use crate::update::{self, UpdateStatus};
-use eframe::egui::{self, RichText, Sense};
+use eframe::egui::{self, RichText};
 
 /// Sticky board layout (Settings dropdown): one sticky per row, or a column grid.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -106,24 +105,12 @@ pub struct ThemeSection<'a> {
 pub fn draw(
     ui: &mut egui::Ui,
     draft: &mut AppSettings,
-    icons: &IconSet,
+    _icons: &IconSet,
     open_shortcuts: &mut bool,
     updates: UpdatesSection<'_>,
     theme: ThemeSection<'_>,
 ) {
-    icons::section_header_bar(ui, |ui| {
-        icons::section_icon(ui, icons, "configuration_sliders");
-        icons::section_title(ui, "Settings");
-    });
-    ui.label("Persisted under ~/.config/topicbench/settings.json (Windows portable: .\\topicbench\\)");
-
-    // Accent bar under title + persist line.
-    ui.add_space(6.0);
-    let bar_w = ui.available_width();
-    let (bar, _) = ui.allocate_exact_size(egui::vec2(bar_w, 3.0), Sense::hover());
-    ui.painter().rect_filled(bar, 1.5, CHROME_ACCENT_BORDER());
-    ui.add_space(10.0);
-
+    // Title strip lives in the settings window header (settings_modal.rs).
     let tab_id = egui::Id::new("settings_tab");
     let mut tab = ui
         .ctx()
@@ -150,11 +137,12 @@ fn draw_settings_tabs(ui: &mut egui::Ui, tab: &mut SettingsTab) {
         ui.spacing_mut().item_spacing.x = 6.0;
         for t in SettingsTab::ALL {
             let selected = *tab == t;
-            let label = RichText::new(t.label()).size(TAB_SZ).strong();
+            let label = RichText::new(t.label())
+                .size(TAB_SZ)
+                .strong()
+                .color(CHROME_TEXT());
             let btn = if selected {
                 egui::Button::new(label)
-                    .fill(CHROME_ACCENT_SOFT())
-                    .stroke(egui::Stroke::new(1.0_f32, CHROME_ACCENT_BORDER()))
                     .min_size(egui::vec2(88.0, 28.0))
             } else {
                 egui::Button::new(label)
@@ -204,6 +192,8 @@ fn draw_general_tab(ui: &mut egui::Ui, draft: &mut AppSettings, open_shortcuts: 
             });
     });
     ui.weak("Initial expand depth when topics appear.");
+    ui.checkbox(&mut draft.show_message_rates, "Show message rates");
+    ui.weak("Messages per second next to topic and folder counts (smoothed over ~5 s).");
 
     ui.add_space(12.0);
     ui.strong("Sticky topics");

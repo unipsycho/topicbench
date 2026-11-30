@@ -44,6 +44,8 @@ pub enum BrokerEvent {
         payload_utf8: bool,
         /// MQTT RETAIN flag from the Publish packet.
         retain: bool,
+        /// Delivered QoS (min of publish QoS and subscription QoS).
+        qos: AppQos,
         /// Raw publish payload length in bytes (before soft-limit placeholder).
         payload_bytes: usize,
         /// MQTT 5 properties (empty for 3.1.1 / absent props).
@@ -57,7 +59,8 @@ pub enum BrokerEvent {
     },
 }
 
-/// Protocol-specific rumqttc client handle.
+/// Protocol-specific rumqttc client handle (cheap to clone: shares the request channel).
+#[derive(Clone)]
 pub enum LiveClient {
     V311(ClientV311),
     V5(rumqttc::v5::Client),
@@ -300,6 +303,7 @@ fn spawn_v311(
                             p.topic,
                             p.payload.as_ref(),
                             p.retain,
+                            AppQos::from_u8(p.qos as u8),
                             soft_max,
                             soft_kb,
                             MqttMsgProps::default(),
@@ -493,6 +497,7 @@ fn spawn_v5(
                             topic,
                             p.payload.as_ref(),
                             p.retain,
+                            AppQos::from_u8(p.qos as u8),
                             soft_max,
                             soft_kb,
                             props,
@@ -588,6 +593,7 @@ fn handle_publish_bytes(
     topic: String,
     payload_bytes: &[u8],
     retain: bool,
+    qos: AppQos,
     soft_max: usize,
     soft_kb: usize,
     props: MqttMsgProps,
@@ -617,6 +623,7 @@ fn handle_publish_bytes(
         payload_raw,
         payload_utf8,
         retain,
+        qos,
         payload_bytes: raw_len,
         props,
     });

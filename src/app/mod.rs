@@ -122,8 +122,6 @@ pub struct MqttMonitorApp {
     pro_sidecar: Option<crate::pro::sidecar_launch::SidecarLauncher>,
     /// Pro Simulation panel (ribbon → Pro → Simulation).
     simulation_open: bool,
-    /// True = floating Window; false = docked in the main middle column.
-    simulation_floating: bool,
     /// HTTP client state for `topicbench-pro` `/sim`.
     sim_client: crate::pro::sim_client::SimClientState,
     /// Pro UI themes (`/themes`) — None when unlicensed.
@@ -224,7 +222,6 @@ impl MqttMonitorApp {
         };
         let simulation_open =
             settings.show_simulation || std::env::var_os("TOPICBENCH_OPEN_SIMULATION").is_some();
-        let simulation_floating = settings.simulation_floating;
         let bookmarks_open =
             settings.show_bookmarks || std::env::var_os("TOPICBENCH_OPEN_BOOKMARKS").is_some();
         let color_rules_open =
@@ -310,7 +307,6 @@ impl MqttMonitorApp {
             // Licensed + binary beside GUI → spawn Pro on a worker; free installs skip.
             pro_sidecar: crate::pro::sidecar_launch::SidecarLauncher::start_if_licensed(),
             simulation_open,
-            simulation_floating,
             sim_client: crate::pro::sim_client::SimClientState::new(),
             theme_client,
             history_fwd: if crate::pro::has(crate::pro::Entitlement::HistoryScrubber) {
@@ -381,6 +377,8 @@ impl eframe::App for MqttMonitorApp {
         if let Some(msg) = poll.status {
             self.status = msg;
         }
+        crate::ui::clear_retained::poll(ctx, &mut self.sessions, &mut self.status);
+        crate::ui::topic_tree_panel::set_show_rates(self.settings.show_message_rates);
         // Forward topic payloads to Pro deep store (non-blocking; drop if down).
         crate::pro::history_client::set_payload_history_limit(
             self.settings.payload_history_samples,
@@ -576,6 +574,10 @@ impl eframe::App for MqttMonitorApp {
             || self.color_rules_open
             || self.scenarios_open;
         crate::ui::hover_tip::set_block_hover_tips(ctx, block_tips);
+        crate::ui::hover_tip::set_modal_open(
+            ctx,
+            self.settings_open || self.shortcuts_open || self.about_open || self.update_modal_open,
+        );
         if block_tips {
             crate::ui::topic_tree_panel::dismiss_hover_tips(ctx);
         }

@@ -200,7 +200,6 @@ fn paint_bookmarks_body(
             }
         });
     });
-    ui.separator();
 
     if open_add {
         let default_profile = profiles_names

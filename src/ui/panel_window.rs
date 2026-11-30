@@ -17,7 +17,8 @@ use std::sync::{Mutex, OnceLock};
 // Colours follow the active theme, so the header changes with Tokyo Night, Latte, etc.
 /// Title strip fill.
 pub fn header_bg() -> Color32 {
-    crate::ui::theme::chrome().accent_soft
+    let t = crate::ui::theme::chrome();
+    crate::ui::theme::card_fill(&t)
 }
 /// Title text on the strip.
 pub fn header_text() -> Color32 {
@@ -37,7 +38,8 @@ pub fn accent_text() -> Color32 {
 }
 /// Outline for the window and cards.
 pub fn card_edge() -> Color32 {
-    crate::ui::theme::chrome().accent_border
+    let t = crate::ui::theme::chrome();
+    crate::ui::theme::card_stroke(&t)
 }
 /// Hover wash on header icon buttons.
 fn header_hover() -> Color32 {
@@ -223,7 +225,7 @@ pub fn window_frame(ctx: &egui::Context) -> egui::Frame {
         .fill(CHROME_BG())
         .inner_margin(egui::Margin::ZERO)
         .corner_radius(10.0)
-        .stroke(egui::Stroke::new(1.0, card_edge().gamma_multiply(0.7)))
+        .stroke(egui::Stroke::new(1.0, card_edge()))
 }
 
 // --- header --------------------------------------------------------------------------------

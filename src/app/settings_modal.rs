@@ -269,10 +269,35 @@ impl MqttMonitorApp {
                 .unwrap_or(false);
             let licensed = crate::pro::is_licensed();
             let mut theme_changed: Option<String> = None;
-            let modal = egui::Modal::new(egui::Id::new("mqtt_master_settings")).show(ctx, |ui| {
+            // Floating window like Bookmarks / Color Rules / Simulation: same header strip,
+            // draggable by its body. Cancel / Escape / header × discard the draft.
+            let header_tex = self.icons.get("configuration_sliders").cloned();
+            let mut header_close = false;
+            egui::Window::new("Settings")
+                .id(egui::Id::new("mqtt_master_settings"))
+                .order(egui::Order::Foreground)
+                .title_bar(false)
+                .collapsible(false)
+                .resizable(false)
+                .default_pos(ctx.screen_rect().center() - egui::vec2(300.0, 260.0))
+                .frame(crate::ui::panel_window::window_frame(ctx))
+                .show(ctx, |ui| {
+                ui.set_width(600.0);
+                header_close = crate::ui::panel_window::header_bar(
+                    ui,
+                    header_tex.as_ref(),
+                    &self.icons,
+                    "Settings",
+                    "Persisted under ~/.config/topicbench/settings.json (Windows portable: .\\topicbench\\)",
+                    None,
+                    None,
+                )
+                .close;
+                egui::Frame::NONE
+                    .inner_margin(egui::Margin::symmetric(16, 12))
+                    .show(ui, |ui| {
+                ui.set_width(568.0);
                 // Tabbed Settings — General / Pro / Updates.
-                ui.set_min_width(560.0);
-                ui.set_max_width(640.0);
                 egui::ScrollArea::vertical()
                     .max_height(620.0)
                     .show(ui, |ui| {
@@ -314,15 +339,11 @@ impl MqttMonitorApp {
                                         )),
                                     RichText::new("Save").strong(),
                                 )
-                                .fill(CHROME_ACCENT_SOFT())
-                                .stroke(egui::Stroke::new(1.0_f32, CHROME_ACCENT_BORDER()))
                                 .min_size(egui::vec2(96.0, 32.0)),
                             )
                         } else {
                             ui.add(
                                 egui::Button::new(RichText::new("Save").strong())
-                                    .fill(CHROME_ACCENT_SOFT())
-                                    .stroke(egui::Stroke::new(1.0_f32, CHROME_ACCENT_BORDER()))
                                     .min_size(egui::vec2(96.0, 32.0)),
                             )
                         };
@@ -337,7 +358,12 @@ impl MqttMonitorApp {
                         }
                     });
                 });
-            });
+                    });
+                });
+            if header_close {
+                cancel_clicked = true;
+            }
+            let esc_pressed = ctx.input(|i| i.key_pressed(egui::Key::Escape));
             // Live theme preview while Settings is open (try / switch back without Save).
             if let Some(id) = theme_changed {
                 if let Some(tc) = self.theme_client.as_mut() {
@@ -363,7 +389,7 @@ impl MqttMonitorApp {
             }
             if save_clicked {
                 self.save_settings_modal(ctx);
-            } else if cancel_clicked || modal.should_close() {
+            } else if cancel_clicked || esc_pressed {
                 self.cancel_settings_modal(ctx);
             }
         }
@@ -699,8 +725,6 @@ impl MqttMonitorApp {
                         } else {
                             "Update"
                         }).strong())
-                        .fill(CHROME_ACCENT_SOFT())
-                        .stroke(egui::Stroke::new(1.0_f32, CHROME_ACCENT_BORDER()))
                         .min_size(egui::vec2(96.0, 32.0)),
                     );
                     if update_btn.clicked() {
