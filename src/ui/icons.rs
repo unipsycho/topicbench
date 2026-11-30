@@ -728,10 +728,12 @@ fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
 }
 
 /// Section header row (icon + title + trailing widgets) at the top of a panel card.
-/// No fill strip — the card itself frames the panel; a hairline separates the body.
+/// Filled with the theme's accent wash; a hairline separates it from the body.
 pub fn section_header_bar(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
     let r = egui::Frame::NONE
-        .inner_margin(egui::Margin { left: 2, right: 2, top: 2, bottom: 4 })
+        .fill(crate::ui::theme::header_fill(&chrome()))
+        .corner_radius(egui::CornerRadius::same(6))
+        .inner_margin(egui::Margin { left: 8, right: 8, top: 5, bottom: 5 })
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             ui.spacing_mut().item_spacing.x = 6.0;

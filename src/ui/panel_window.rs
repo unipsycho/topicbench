@@ -18,7 +18,7 @@ use std::sync::{Mutex, OnceLock};
 /// Title strip fill.
 pub fn header_bg() -> Color32 {
     let t = crate::ui::theme::chrome();
-    crate::ui::theme::card_fill(&t)
+    crate::ui::theme::header_fill(&t)
 }
 /// Title text on the strip.
 pub fn header_text() -> Color32 {

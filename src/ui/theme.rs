@@ -234,6 +234,16 @@ pub fn card_fill(t: &ChromeTokens) -> Color32 {
     }
 }
 
+/// Section-header strip: the card fill washed with the theme's accent so each panel's
+/// title row reads as a header in every palette.
+pub fn header_fill(t: &ChromeTokens) -> Color32 {
+    if t.is_light {
+        mix(card_fill(t), t.accent_border, 60)
+    } else {
+        mix(card_fill(t), t.accent_soft, 200)
+    }
+}
+
 /// Faint 1px card / window outline.
 pub fn card_stroke(t: &ChromeTokens) -> Color32 {
     if t.is_light {
