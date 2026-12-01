@@ -24,6 +24,7 @@ I'm happy with the performance: among the MQTT desktop tools I've tried, TopicBe
 - **Search & highlight** — find topics and payloads without leaving the desktop UI
 - **Live traffic** — full-width message stream with its own filter, match highlighting, next / previous match, and scroll-back through the last 500 messages
 - **Publish & recent** — send messages quickly and keep recent payloads handy
+- **Sparkplug B decoding** — Sparkplug B birth, data and death messages decode into readable JSON in the tree and Payload panel
 - **Payload inspect** — clear views for JSON and plain text
 - **Stickies & graphs** — pin important topics and watch values over time
 - **Free & open source** — use it, report issues, contribute
@@ -37,7 +38,15 @@ I'm happy with the performance: among the MQTT desktop tools I've tried, TopicBe
 - Topic subscriptions with `+` / `#`
 - Shared sticky board across profiles
 - Publish with QoS and retain
+- Sparkplug B (`spBv1.0/…`) payloads decoded automatically — NBIRTH / NDATA / NDEATH / DBIRTH / DDATA / DDEATH and NCMD / DCMD, with metric names resolved from the birth certificate
 - Full keyboard shortcuts & navigation — F1 / `?` help, panel toggles, search focus, and more
+
+## What's new
+
+### 1.5.0
+
+- **Sparkplug B support (read)** — Sparkplug B protobuf payloads are now decoded into readable JSON in the topic tree and Payload panel, so stickies, search and graphs work on Sparkplug topics. Aliases in DATA messages resolve to metric names from the matching BIRTH. `STATE` messages pass through untouched.
+- **Pro:** full Sparkplug B simulation and publishing — see [Sparkplug B simulator](#sparkplug-b-simulator) below.
 
 ## Download
 
@@ -63,6 +72,7 @@ Linux: canonical download is the bare **`topicbench-linux-x64`** binary (glibc *
 Paid extras for teams that outgrow the free explorer — same app, unlock Pro when you need them. Standalone download for licensed customers; the free app stays unrestricted for base features. Product page: **[TopicBench Pro](https://www.agileautomation.ca/products/topic-bench)**.
 
 - **MCP server** — connect, subscribe, publish, and wait from Cursor / CI against live sessions
+- **Sparkplug B simulator** — virtual edge nodes and devices with their own connections, metrics and generators (reading Sparkplug B is free)
 - **Topic & payload simulation** — generators and formulas for whole payloads or JSON fields
 - **Record → simulate** — capture live traffic, then suggest Simulate rows from the tape
 - **Scenarios** — multi-step publish / wait scripts that drive or simulate hardware reactions
@@ -109,6 +119,14 @@ Simulation publishes scripted MQTT data into your live sessions. You can also au
 
 <p align="center">
   <img src="docs/images/pro/simulation.png" alt="TopicBench Pro Simulation panel" width="880">
+</p>
+
+### Sparkplug B simulator
+
+Building or testing anything that consumes Sparkplug B — SCADA, MES, historians, UNS or dashboards — normally means a real PLC or edge gateway on the bench, or waiting for a plant window. The Pro simulator replaces that hardware: run several virtual edge nodes, each with its own MQTT connection and a Last Will that carries the NDEATH, and add devices with metrics (Int64, Float, Boolean, …) driven by generators such as counter, sine, random walk, gaussian and constant. Start, stop, kill, rebirth, skip sequence numbers or delete each node individually, or start and stop them all, and watch the decoded result live in the tree. Simulation saves time on bench setups, integration tests, demos and training without expensive hardware.
+
+<p align="center">
+  <img src="docs/images/pro/sparkplug-simulator.png" alt="TopicBench Pro Sparkplug B simulator with edge nodes, devices and metrics beside the decoded Sparkplug topic tree" width="880">
 </p>
 
 ### Color rules

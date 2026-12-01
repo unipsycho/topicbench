@@ -46,6 +46,37 @@ fn header_hover() -> Color32 {
     crate::ui::theme::chrome().header_hover
 }
 
+/// Extra header content a panel can ask for: a status pill and one text button.
+#[derive(Clone)]
+pub struct HeaderExtra {
+    /// (text, colour, hover tip)
+    pub pill: Option<(String, Color32, String)>,
+    /// (label, hover tip)
+    pub button: Option<(String, String)>,
+}
+
+fn extras() -> &'static Mutex<HashMap<String, HeaderExtra>> {
+    static E: OnceLock<Mutex<HashMap<String, HeaderExtra>>> = OnceLock::new();
+    E.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn clicks() -> &'static Mutex<std::collections::HashSet<String>> {
+    static C: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+    C.get_or_init(|| Mutex::new(std::collections::HashSet::new()))
+}
+
+/// Set (each frame, before [`show`]) what the panel `key` shows in its title strip.
+pub fn set_header_extra(key: &str, extra: HeaderExtra) {
+    if let Ok(mut m) = extras().lock() {
+        m.insert(key.to_string(), extra);
+    }
+}
+
+/// True once after the header button of panel `key` was clicked.
+pub fn take_header_click(key: &str) -> bool {
+    clicks().lock().map(|mut c| c.remove(key)).unwrap_or(false)
+}
+
 const HOSTED_KEY: &str = "tb_panel_window_hosted";
 
 /// True while a panel body is drawn inside [`show`]; the body should not draw its own title/close.
@@ -135,7 +166,7 @@ pub fn show(
             .max_size(ctx.screen_rect().size() * 0.95)
             .frame(window_frame(ctx))
             .show(ctx, |ui| {
-                act = header_bar(ui, tex.as_ref(), icons, spec.title, spec.subtitle, None, Some(false));
+                act = header_bar_keyed(ui, spec.key, tex.as_ref(), icons, spec.title, spec.subtitle, Some(false));
                 host_body(ui, &mut body);
             });
         if act.toggle_pop {
@@ -155,7 +186,7 @@ pub fn show(
             .with_min_inner_size(min),
         |ctx, class| {
             let mut draw = |ui: &mut egui::Ui| {
-                act = header_bar(ui, tex.as_ref(), icons, spec.title, spec.subtitle, None, Some(true));
+                act = header_bar_keyed(ui, spec.key, tex.as_ref(), icons, spec.title, spec.subtitle, Some(true));
                 host_body(ui, &mut body);
             };
             match class {
@@ -241,6 +272,39 @@ pub fn header_bar(
     pill: Option<(&'static str, Color32)>,
     popped: Option<bool>,
 ) -> HeaderAction {
+    let extra = HeaderExtra {
+        pill: pill.map(|(t, c)| (t.to_string(), c, String::new())),
+        button: None,
+    };
+    header_bar_inner(ui, None, glyph, icons, title, subtitle, Some(&extra), popped)
+}
+
+/// Header for a hosted panel: also draws whatever the panel registered with
+/// [`set_header_extra`].
+fn header_bar_keyed(
+    ui: &mut egui::Ui,
+    key: &str,
+    glyph: Option<&egui::TextureHandle>,
+    icons: &IconSet,
+    title: &str,
+    subtitle: &str,
+    popped: Option<bool>,
+) -> HeaderAction {
+    let extra = extras().lock().ok().and_then(|m| m.get(key).cloned());
+    header_bar_inner(ui, Some(key), glyph, icons, title, subtitle, extra.as_ref(), popped)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn header_bar_inner(
+    ui: &mut egui::Ui,
+    key: Option<&str>,
+    glyph: Option<&egui::TextureHandle>,
+    icons: &IconSet,
+    title: &str,
+    subtitle: &str,
+    extra: Option<&HeaderExtra>,
+    popped: Option<bool>,
+) -> HeaderAction {
     let mut act = HeaderAction::default();
     egui::Frame::NONE
         .fill(header_bg())
@@ -273,15 +337,31 @@ pub fn header_bar(
                             act.toggle_pop = true;
                         }
                     }
-                    if let Some((text, color)) = pill {
-                        egui::Frame::NONE
+                    if let Some((text, color, tip)) = extra.and_then(|e| e.pill.as_ref()) {
+                        let color = *color;
+                        let r = egui::Frame::NONE
                             .fill(color.gamma_multiply(0.22))
                             .stroke(egui::Stroke::new(1.0, color))
                             .corner_radius(10.0)
                             .inner_margin(egui::Margin::symmetric(9, 2))
                             .show(ui, |ui| {
-                                ui.label(RichText::new(text).size(12.0).strong().color(color));
+                                ui.label(RichText::new(text).size(12.0).strong().color(color))
                             });
+                        if !tip.is_empty() {
+                            r.response.on_hover_text(tip);
+                        }
+                    }
+                    if let Some((label, tip)) = extra.and_then(|e| e.button.as_ref()) {
+                        let b = egui::Button::new(
+                            RichText::new(label).size(12.0).strong().color(header_text()),
+                        )
+                        .fill(header_hover().gamma_multiply(0.5))
+                        .corner_radius(10.0);
+                        if ui.add(b).on_hover_text(tip).clicked() {
+                            if let (Some(k), Ok(mut c)) = (key, clicks().lock()) {
+                                c.insert(k.to_string());
+                            }
+                        }
                     }
                 });
             });

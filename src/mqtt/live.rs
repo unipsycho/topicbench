@@ -599,7 +599,15 @@ fn handle_publish_bytes(
     props: MqttMsgProps,
 ) {
     let raw_len = payload_bytes.len();
-    let (payload, payload_raw, payload_utf8, skipped) = if raw_len > soft_max {
+    // Sparkplug B: show the decoded metrics as JSON; the raw protobuf stays in `payload_raw`.
+    let sparkplug = if raw_len <= soft_max {
+        crate::mqtt::sparkplug::project(profile_id, &topic, payload_bytes)
+    } else {
+        None
+    };
+    let (payload, payload_raw, payload_utf8, skipped) = if let Some(json) = sparkplug {
+        (json, payload_bytes.to_vec(), true, false)
+    } else if raw_len > soft_max {
         let size_kb = (raw_len + 1023) / 1024;
         let placeholder =
             format!("[skipped oversized payload: {size_kb} KB > {soft_kb} KB limit]");

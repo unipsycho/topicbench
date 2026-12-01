@@ -807,6 +807,18 @@ fn read_token_cached(token: &mut Option<String>) -> Result<String, String> {
     Ok(t)
 }
 
+/// Shared sidecar call for sibling clients (Sparkplug): JSON body in, JSON out.
+pub fn sidecar_call(
+    base: &str,
+    token: &mut Option<String>,
+    method: &str,
+    path: &str,
+    body: Option<&Value>,
+) -> Result<Value, String> {
+    let bytes = body.map(|b| serde_json::to_vec(b).unwrap_or_default());
+    http_call(base, token, method, path, bytes)
+}
+
 fn http_call(
     base: &str,
     token: &mut Option<String>,

@@ -18,6 +18,7 @@ pub mod machine_id;
 pub mod recording;
 pub mod scenario_client;
 pub mod sidecar_launch;
+pub mod sparkplug_client;
 pub mod sim_client;
 pub mod theme_client;
 pub mod topic_tree_io;

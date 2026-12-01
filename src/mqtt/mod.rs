@@ -9,6 +9,7 @@ pub mod profile;
 pub mod publish;
 pub mod secrets;
 pub mod session;
+pub mod sparkplug;
 pub mod settings;
 pub mod subscribe;
 pub mod topic_tree;

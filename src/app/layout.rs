@@ -124,23 +124,26 @@ impl MqttMonitorApp {
             let cr_tip = shortcuts::tip("Color Rules", "Ctrl+Shift+C");
             let sc_tip =
                 "Scenarios — authored multi-step scripts (publish / wait time / wait value)";
+            let sp_tip = "Sparkplug B simulator — edge nodes and devices, each with its own connection";
             let names = [
                 "data_table",
+                "sparkplug",
                 "bookmarks",
                 "color_rules",
                 "clipboard_checklist",
             ];
-            let labels = ["Simulate", "Book-\nmarks", "Color\nRules", "Scenarios"];
-            let tips = [tip.as_str(), bm_tip.as_str(), cr_tip.as_str(), sc_tip];
+            let labels = ["Simulate", "Spark-\nplug", "Book-\nmarks", "Color\nRules", "Scenarios"];
+            let tips = [tip.as_str(), sp_tip, bm_tip.as_str(), cr_tip.as_str(), sc_tip];
             let selected = [
                 self.simulation_open,
+                self.sparkplug.is_open(),
                 self.bookmarks_open,
                 self.color_rules_open,
                 self.scenarios_open,
             ];
-            let mut clicks = [false; 4];
+            let mut clicks = [false; 5];
             if mode == SectionMode::Full {
-                for i in 0..4 {
+                for i in 0..5 {
                     clicks[i] = self
                         .icons
                         .command(ui, names[i], labels[i], selected[i], tips[i])
@@ -148,7 +151,7 @@ impl MqttMonitorApp {
                 }
             } else {
                 // Stack like Profiles/Panels — no extra Pro-only gaps.
-                ribbon_compact_columns(ui, 4, |i, ui| {
+                ribbon_compact_columns(ui, 5, |i, ui| {
                     clicks[i] = self
                         .icons
                         .command_compact(ui, names[i], selected[i], tips[i])
@@ -163,14 +166,17 @@ impl MqttMonitorApp {
                 }
             }
             if clicks[1] {
+                self.sparkplug.toggle();
+            }
+            if clicks[2] {
                 self.bookmarks_open = !self.bookmarks_open;
                 self.persist_panels();
             }
-            if clicks[2] {
+            if clicks[3] {
                 self.color_rules_open = !self.color_rules_open;
                 self.persist_panels();
             }
-            if clicks[3] {
+            if clicks[4] {
                 self.scenarios_open = !self.scenarios_open;
                 self.persist_panels();
                 if self.scenarios_open {
@@ -178,6 +184,19 @@ impl MqttMonitorApp {
                 }
             }
         });
+    }
+
+    /// Floating Sparkplug simulator window (opened from the Pro ribbon).
+    pub(super) fn draw_sparkplug_panel(&mut self, ctx: &egui::Context) {
+        let licensed = crate::pro::has(crate::pro::Entitlement::Simulation);
+        self.sparkplug.draw(
+            ctx,
+            licensed,
+            &self.sessions,
+            &self.profiles,
+            &self.icons,
+            &mut self.status,
+        );
     }
 
     /// Floating Simulation window.
@@ -1151,8 +1170,11 @@ fn side_panel_resize_grip(
     };
 
     let id = grip_id.into();
+    // Middle, not Foreground: floating panel windows live on Foreground, and dragging a
+    // Foreground grip raised it above them (and left it there). The grip never overlaps a
+    // side-panel overlay (their content excludes the grab strip), so Middle is enough.
     let area = egui::Area::new(id)
-        .order(egui::Order::Foreground)
+        .order(egui::Order::Middle)
         .fixed_pos(grip_rect.min)
         .default_size(grip_rect.size())
         .constrain(false)

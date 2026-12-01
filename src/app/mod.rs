@@ -147,6 +147,7 @@ pub struct MqttMonitorApp {
     scenario_client: crate::pro::scenario_client::ScenarioClientState,
     /// Pro connection diagnosis (sidecar `/diagnose`); inert on free installs.
     diagnose: crate::ui::diagnose_panel::DiagnosePanel,
+    sparkplug: crate::ui::sparkplug_panel::SparkplugPanel,
     /// Pro live CSV recording (per-broker, tree header controls).
     recordings: crate::pro::recording::RecordingStore,
     /// Topic-tree Export scope modal open.
@@ -325,6 +326,7 @@ impl MqttMonitorApp {
             scenarios_open,
             scenario_client: crate::pro::scenario_client::ScenarioClientState::new(),
             diagnose: crate::ui::diagnose_panel::DiagnosePanel::new(),
+            sparkplug: crate::ui::sparkplug_panel::SparkplugPanel::new(),
             recordings: crate::pro::recording::RecordingStore::default(),
             tree_export_open: false,
             tree_import: crate::ui::topic_tree_panel::TreeImportUi::load_recent(),
@@ -606,6 +608,7 @@ impl eframe::App for MqttMonitorApp {
         self.draw_undocked_payloads(ctx);
         self.draw_combined_boards(ctx);
         self.draw_simulation_panel(ctx);
+        self.draw_sparkplug_panel(ctx);
         self.draw_pro_chrome_popups(ctx);
         self.draw_overlays(ctx);
 

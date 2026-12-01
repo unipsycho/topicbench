@@ -252,6 +252,8 @@ pub struct IconSet {
     textures: HashMap<&'static str, TextureHandle>,
     /// White coverage masks for glyph icons — tinted per state by IconSet buttons.
     masks: HashMap<&'static str, TextureHandle>,
+    /// CPU copies of the custom masks, so they can be re-inked when the theme changes.
+    custom: HashMap<&'static str, RgbaImage>,
     /// Chrome tokens the inked textures were baked for (re-bake on theme change).
     baked_for: crate::ui::theme::ChromeTokens,
 }
@@ -292,9 +294,20 @@ impl IconSet {
                 textures.insert(name, tex);
             }
         }
+        let mut custom = HashMap::new();
+        for &(name, bytes) in CUSTOM_MASKS {
+            if let Ok(img) = image::load_from_memory(bytes) {
+                let mask = prepare_icon_texture(&img.into_rgba8(), ICON_TEX_PX);
+                let ink = tint_mask(&mask, Tone::Ink.color(&tokens));
+                textures.insert(name, upload(ctx, name, &ink));
+                masks.insert(name, upload(ctx, &format!("{name}#mask"), &mask));
+                custom.insert(name, mask);
+            }
+        }
         Self {
             textures,
             masks,
+            custom,
             baked_for: tokens,
         }
     }
@@ -316,6 +329,12 @@ impl IconSet {
                     let ink = tint_mask(&mask, tone.color(&tokens));
                     tex.set(to_color_image(&ink), icon_tex_opts());
                 }
+            }
+        }
+        for (name, mask) in &self.custom {
+            if let Some(tex) = self.textures.get_mut(name) {
+                let ink = tint_mask(mask, Tone::Ink.color(&tokens));
+                tex.set(to_color_image(&ink), icon_tex_opts());
             }
         }
         ctx.request_repaint();
@@ -1270,6 +1289,9 @@ fn pad_to_size(src: &RgbaImage, target: u32) -> RgbaImage {
     }
     out
 }
+
+/// Icons Phosphor has no glyph for: white-on-transparent masks, inked / tinted like glyphs.
+const CUSTOM_MASKS: &[(&str, &[u8])] = &[("sparkplug", include_bytes!("../../assets/icons/sparkplug.png"))];
 
 const ICONS: &[(&str, &[u8])] = &[
     ("access_key", include_bytes!("../../assets/icons/access_key.png")),

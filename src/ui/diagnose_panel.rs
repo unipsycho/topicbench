@@ -1038,7 +1038,7 @@ fn status_pill(running: bool, report: Option<&DiagnoseReport>) -> Option<(&'stat
 
 
 /// Build the sidecar request from a profile, using the same settings the live connection uses.
-fn build_request(profile: &ConnectionProfile) -> Result<DiagnoseRequest, String> {
+pub fn build_request(profile: &ConnectionProfile) -> Result<DiagnoseRequest, String> {
     let password = if profile.password.is_empty() {
         secrets::load_password(&profile.id)
             .ok()

@@ -70,7 +70,7 @@ pub fn plan_width(
     let mut w = brand_w(logo_w, title_w, plan.show_title) + sep;
     w += section_w(plan.panels, 6, zoom) + sep;
     if show_pro {
-        w += section_w(plan.pro, 3, zoom) + sep;
+        w += section_w(plan.pro, 5, zoom) + sep;
     }
     // App is Settings only. Zoom +/− is reserved outside this plan (absolute right).
     w += section_w(plan.app, 1, zoom);

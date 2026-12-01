@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 use std::collections::HashSet;
 
 /// Wire ids ordered by display label (Bool Toggle … Random, Random Walk …).
-const GEN_TYPES: &[&str] = &[
+pub(crate) const GEN_TYPES: &[&str] = &[
     "bool_toggle",
     "constant",
     "counter",
@@ -37,9 +37,9 @@ const INTERVAL_TICKS_MS: &[u64] = &[
 ];
 
 // Spreadsheet geometry — Topic/Field/Value flex; Settings aligned slots; trash far-right.
-const ROW_H: f32 = 22.0;
-const ROW_GAP: f32 = 2.0; // between-row chrome — marquee drag target
-const COL_GAP: f32 = 4.0;
+pub(crate) const ROW_H: f32 = 22.0;
+pub(crate) const ROW_GAP: f32 = 2.0; // between-row chrome — marquee drag target
+pub(crate) const COL_GAP: f32 = 4.0;
 /// Fixed label width inside Settings slots so values share one vertical column.
 const SET_LABEL_W: f32 = 30.0;
 /// Wide left gutter: circle select glyph + dedicated marquee drag strip (avoids fighting inputs).
@@ -55,15 +55,15 @@ const FIELD_FLEX: f32 = 1.0;
 const VALUE_FLEX: f32 = 0.75;
 const COL_REFRESH: f32 = 148.0;
 const COL_PREC: f32 = 40.0;
-const COL_GEN: f32 = 110.0;
-const COL_DELETE: f32 = 26.0;
+pub(crate) const COL_GEN: f32 = 110.0;
+pub(crate) const COL_DELETE: f32 = 26.0;
 /// Settings band: four vertical columns shared by every generator row.
-const SET_GAP: f32 = 4.0;
-const SET_A: f32 = 84.0; // min / val / start
-const SET_B: f32 = 84.0; // max / ±% / step
-const SET_C: f32 = 76.0; // T / dur / step / noise
-const SET_D: f32 = 56.0; // loop / extras
-const COL_SETTINGS: f32 = SET_A + SET_B + SET_C + SET_D + 3.0 * SET_GAP;
+pub(crate) const SET_GAP: f32 = 4.0;
+pub(crate) const SET_A: f32 = 84.0; // min / val / start
+pub(crate) const SET_B: f32 = 84.0; // max / ±% / step
+pub(crate) const SET_C: f32 = 76.0; // T / dur / step / noise
+pub(crate) const SET_D: f32 = 56.0; // loop / extras
+pub(crate) const COL_SETTINGS: f32 = SET_A + SET_B + SET_C + SET_D + 3.0 * SET_GAP;
 /// Available width below this → two-line stacked rows (less horizontal scroll).
 const WRAP_WIDTH: f32 = 980.0;
 /// Marquee drag must exceed this before box-select engages (preserves click / future reorder).
@@ -195,6 +195,16 @@ pub fn draw(
     }
 
     let mut close = false;
+    {
+        let (text, color, tip) = status_pill(client);
+        crate::ui::panel_window::set_header_extra(
+            "simulation",
+            crate::ui::panel_window::HeaderExtra {
+                pill: Some((text, color, tip)),
+                button: None,
+            },
+        );
+    }
     const MIN: [f32; 2] = [900.0, 220.0];
     // In-app window by default, with a header pop-out to a native OS window.
     let spec = crate::ui::panel_window::PanelSpec {
@@ -245,84 +255,30 @@ pub fn draw(
     }
 }
 
-/// Running / playback status chip plus loop counter.
-fn status_cluster(ui: &mut egui::Ui, client: &SimClientState) {
-    // Status pill — playback takes priority over generator Running/Stopped.
-        ui.add_space(8.0);
-        let pb = &client.playback;
-        let any_running = client.statuses.iter().any(|s| s.running);
-        let (label, tip, fg, bg, border) = if pb.active {
-            if pb.paused {
-                (
-                    "Playback paused",
-                    format!(
-                        "CSV tape paused · loops completed: {} (0 = still on first pass)",
-                        pb.loops_completed
-                    ),
-                    Color32::from_rgb(230, 200, 140),
-                    Color32::from_rgb(52, 44, 28),
-                    Color32::from_rgb(180, 140, 70),
-                )
-            } else {
-                (
-                    "Playback running",
-                    format!(
-                        "CSV tape playing · loops completed: {} (0 = still on first pass)",
-                        pb.loops_completed
-                    ),
-                    Color32::from_rgb(170, 210, 240),
-                    Color32::from_rgb(28, 44, 60),
-                    Color32::from_rgb(80, 140, 190),
-                )
-            }
-        } else if any_running {
-            (
-                "Running",
-                "Generator simulations running".into(),
-                Color32::from_rgb(170, 225, 180),
-                Color32::from_rgb(32, 52, 40),
-                Color32::from_rgb(80, 150, 100),
-            )
+/// Running / playback status for the title strip: (text, colour, tip).
+fn status_pill(client: &SimClientState) -> (String, Color32, String) {
+    let t = crate::ui::theme::chrome();
+    let pb = &client.playback;
+    if pb.active {
+        let loops = if pb.loops_completed > 0 {
+            format!(" · loop {}", pb.loops_completed + 1)
         } else {
-            (
-                "Stopped",
-                "No generators or playback active".into(),
-                CHROME_MUTED(),
-                Color32::from_rgb(46, 48, 54),
-                Color32::from_rgb(78, 82, 92),
-            )
+            String::new()
         };
-        // Same height and text style as the toolbar buttons beside it.
-        ui.scope(|ui| {
-            ui.set_height(28.0);
-            ui.set_max_height(28.0);
-            egui::Frame::NONE
-                .fill(bg)
-                .stroke(egui::Stroke::new(1.0_f32, border))
-                .corner_radius(8.0)
-                .inner_margin(egui::Margin::symmetric(10, 4))
-                .show(ui, |ui| {
-                    ui.label(
-                        RichText::new(label)
-                            .text_style(egui::TextStyle::Button)
-                            .strong()
-                            .color(fg),
-                    )
-                    .on_hover_text(tip);
-                });
-        });
-        if pb.active {
-            ui.add_space(6.0);
-            ui.label(
-                RichText::new(format!("Loops: {}", pb.loops_completed))
-                    .size(12.0)
-                    .color(CHROME_CAPTION()),
-            )
-            .on_hover_text(
-                "Loops completed — increments each time the CSV finishes and restarts. \
-                 0 means still on the first pass.",
-            );
+        let tip = format!(
+            "CSV tape · loops completed: {} (0 = still on first pass)",
+            pb.loops_completed
+        );
+        if pb.paused {
+            (format!("Playback paused{loops}"), crate::ui::theme::warning(&t), tip)
+        } else {
+            (format!("Playback running{loops}"), t.accent_border, tip)
         }
+    } else if client.statuses.iter().any(|s| s.running) {
+        ("Running".into(), crate::ui::theme::success(&t), "Generator simulations running".into())
+    } else {
+        ("Stopped".into(), t.muted, "No generators or playback active".into())
+    }
 }
 
 fn body(
@@ -372,10 +328,9 @@ fn body(
     // Opaque toolbar strip so any 1px scroll bleed cannot show through chrome.
     egui::Frame::NONE.fill(CHROME_BG()).show(ui, |ui| {
     // Toolbar — Start/Stop control the CSV tape while playback is active.
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
-        status_cluster(ui, client);
-        ui.separator();
+        ui.spacing_mut().item_spacing.y = 6.0;
         if toolbar_btn(ui, icons, "add_blue", "Add", true)
             .on_hover_text("Add a simulation row")
             .clicked()
@@ -480,8 +435,7 @@ fn body(
         let import_err_dlg = egui::Id::new("dlg_sim_import_err");
         let import_path_key = egui::Id::new("dlg_sim_import_path");
         let toolbar_ok = client.toolbar_armed();
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
+        {
             if toolbar_btn(ui, icons, "playback", "Open playback", toolbar_ok)
                 .on_hover_text("Open a topicbench-recording CSV — play back and/or suggest sims")
                 .clicked()
@@ -612,7 +566,7 @@ fn body(
             }
             // Drain error acknowledgement so it never blocks the UI thread.
             let _ = crate::ui::native_dialog::poll_message(ui.ctx(), import_err_dlg);
-        });
+        }
     });
     }); // opaque toolbar Frame
 
@@ -910,7 +864,7 @@ fn draw_sheet_header(ui: &mut egui::Ui, wrap: bool, topic_w: f32, field_w: f32, 
     );
 }
 
-fn header_cell(ui: &mut egui::Ui, width: f32, label: &str) {
+pub(crate) fn header_cell(ui: &mut egui::Ui, width: f32, label: &str) {
     ui.allocate_ui_with_layout(
         Vec2::new(width, 16.0),
         egui::Layout::left_to_right(egui::Align::Center),
@@ -1380,7 +1334,7 @@ fn draw_settings_cell(
         // Parent may be right_to_left (trash pin) — force LTR so slots stay A→D.
         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = SET_GAP;
-            if edit_generator_inline(ui, row_id, gen_type, &mut draft.generator, client) {
+            if edit_generator_inline(ui, row_id, gen_type, &mut draft.generator, Some(client)) {
                 *dirty = true;
             }
         });
@@ -1415,7 +1369,7 @@ fn pin_settings_and_trash(
 }
 
 /// One Settings column slot — exact clipped width so values share one vertical column.
-fn settings_slot(ui: &mut egui::Ui, width: f32, add_contents: impl FnOnce(&mut egui::Ui)) {
+pub(crate) fn settings_slot(ui: &mut egui::Ui, width: f32, add_contents: impl FnOnce(&mut egui::Ui)) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, ROW_H), egui::Sense::hover());
     let parent_clip = ui.clip_rect();
     ui.allocate_new_ui(egui::UiBuilder::new().max_rect(rect), |ui| {
@@ -1457,12 +1411,12 @@ fn draw_delete_cell(
 }
 
 /// Inline generator params in fixed Settings slots A–D; returns true if changed.
-fn edit_generator_inline(
+pub(crate) fn edit_generator_inline(
     ui: &mut egui::Ui,
     row_id: &str,
     gen_type: &str,
     generator: &mut Value,
-    client: &mut SimClientState,
+    mut client: Option<&mut SimClientState>,
 ) -> bool {
     let mut dirty = false;
     match gen_type {
@@ -1654,7 +1608,9 @@ fn edit_generator_inline(
                 });
                 if need {
                     let ok = !formula.trim().is_empty()
-                        && client.validate_formula(&formula).is_ok();
+                        && client
+                            .as_deref_mut()
+                            .map_or(true, |c| c.validate_formula(&formula).is_ok());
                     ui.ctx()
                         .data_mut(|d| d.insert_temp(cache_id, (formula.clone(), ok)));
                 }
@@ -2165,7 +2121,7 @@ fn profile_label(profiles: &ProfileStore, id: &str) -> String {
         .unwrap_or_else(|| id.to_string())
 }
 
-fn default_generator(t: &str) -> Value {
+pub(crate) fn default_generator(t: &str) -> Value {
     match t {
         "constant" => json!({"type": "constant", "value": 100, "noise_pct": 0}),
         "counter" => json!({"type": "counter", "start": 0, "step": 1}),
