@@ -4,7 +4,7 @@
 # icon, using system libxcb / libxkbcommon / Vulkan|GL.
 
 pkgname=topicbench-bin
-pkgver=1.4.0
+pkgver=1.5.0
 pkgrel=1
 pkgdesc='Multi-broker MQTT explorer and monitor (prebuilt binary)'
 arch=('x86_64')
@@ -33,7 +33,7 @@ source=(
   'LICENSE-APACHE'
 )
 sha256sums=(
-  '4ee72e806ddf1eb6c1e28045bacc79e1a1bcebd17e2302ac103a7f1f27b5eaac'
+  '49a33490b345e9331a9b32c3f00a3f4d372149c227fdb6ec6f7cbdc44fff3aa1'
   '7c3af11fb2781448a81c4210b41325dd2a775e1c3322bda26e36e5a34832cc33'
   'fb0aaca839bc2d5095faa2a28ad43bd02982ad880a28fbcadd1b79a7b10fdf76'
   'cfd9aa40af9d85ca63ef620485aeda7afa16b8ef75ece0b784ccb45bf4490eb3'
