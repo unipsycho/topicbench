@@ -386,17 +386,24 @@ fn body(
                 "Ctrl+Shift+H",
             )
         };
-        if toolbar_btn(ui, icons, "play", "Start", true)
+        // One transport button at a time: Pause while running, Start/Resume otherwise.
+        let is_running = if pb_active {
+            !pb_paused
+        } else {
+            client.running_count() > 0
+        };
+        if is_running {
+            if toolbar_btn(ui, icons, "pause", "Pause", true)
+                .on_hover_text(pause_tip)
+                .clicked()
+            {
+                action_stop(client, status);
+            }
+        } else if toolbar_btn(ui, icons, "play", if pb_active { "Resume" } else { "Start" }, true)
             .on_hover_text(play_tip)
             .clicked()
         {
             action_start(client, status);
-        }
-        if toolbar_btn(ui, icons, "pause", "Stop", true)
-            .on_hover_text(pause_tip)
-            .clicked()
-        {
-            action_stop(client, status);
         }
         if pb_active {
             let mut loop_on = client.playback.loop_on;
