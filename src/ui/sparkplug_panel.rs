@@ -49,6 +49,11 @@ impl SparkplugPanel {
         self.open
     }
 
+    /// Any simulated edge node running (polled in the background while closed).
+    pub fn is_running(&self) -> bool {
+        self.client.as_ref().is_some_and(|c| c.any_running())
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn draw(
         &mut self,
@@ -59,7 +64,7 @@ impl SparkplugPanel {
         icons: &IconSet,
         status: &mut String,
     ) {
-        if self.client.is_none() && self.open && licensed {
+        if self.client.is_none() && licensed {
             self.client = Some(SparkplugClient::new(ctx.clone()));
         }
         if let Some(c) = &self.client {
@@ -484,7 +489,7 @@ fn body(
             };
             let st: SpStatus = status_of(&d.id);
             let known = snap.sims.iter().any(|s| s.id == d.id);
-            let running = matches!(st.state.as_str(), "online" | "connecting" | "waiting_host");
+            let running = st.is_running();
             egui::ScrollArea::both().id_salt("sp_edit").show(ui, |ui| {
                 // Controls.
                 ui.horizontal(|ui| {

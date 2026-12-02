@@ -365,12 +365,12 @@ fn body(
         }
         let pb_active = client.playback.active;
         let pb_paused = client.playback.paused;
+        // Start only shows when nothing is publishing, so an active tape here is paused.
         let play_tip = if pb_active {
-            if pb_paused {
-                crate::ui::shortcuts::tip("Resume CSV playback", "Ctrl+Shift+G")
-            } else {
-                crate::ui::shortcuts::tip("Playback is already running", "Ctrl+Shift+G")
-            }
+            crate::ui::shortcuts::tip(
+                "Resume CSV playback (Ctrl+Shift+H ends the paused tape)",
+                "Ctrl+Shift+G",
+            )
         } else {
             crate::ui::shortcuts::tip("Start all simulations", "Ctrl+Shift+G")
         };
@@ -386,14 +386,10 @@ fn body(
                 "Ctrl+Shift+H",
             )
         };
-        // One transport button at a time: Pause while running, Start/Resume otherwise.
-        let is_running = if pb_active {
-            !pb_paused
-        } else {
-            client.running_count() > 0
-        };
-        if is_running {
-            if toolbar_btn(ui, icons, "pause", "Pause", true)
+        // One transport button: Stop while anything publishes, else Start (or Resume).
+        let running = client.running_count() > 0 || (pb_active && !pb_paused);
+        if running {
+            if toolbar_btn(ui, icons, "pause", "Stop", true)
                 .on_hover_text(pause_tip)
                 .clicked()
             {

@@ -382,6 +382,25 @@ impl IconSet {
         })
     }
 
+    /// Ribbon glyph tint: success green while `running`, else the normal state tint.
+    fn command_tint(
+        &self,
+        name: &str,
+        selected: bool,
+        hover_t: f32,
+        enabled: bool,
+        running: bool,
+    ) -> Option<Color32> {
+        if running && enabled && self.masks.contains_key(name) {
+            let t = chrome();
+            let green = crate::ui::theme::success(&t);
+            // Brighten slightly on hover so the button still reacts.
+            let hi = if t.is_light { green } else { lerp_color(green, Color32::WHITE, 0.25) };
+            return Some(lerp_color(green, hi, hover_t));
+        }
+        self.state_tint(name, selected, hover_t, enabled)
+    }
+
     /// Large ribbon command: icon + caption; quiet hover/selected on dark chrome.
     pub fn command(
         &self,
@@ -403,6 +422,34 @@ impl IconSet {
         selected: bool,
         tip: &str,
         enabled: bool,
+    ) -> egui::Response {
+        self.command_state(ui, name, label, selected, tip, enabled, false)
+    }
+
+    /// Ribbon command whose glyph turns green while `running` (background work active,
+    /// visible even when its panel is closed).
+    pub fn command_running(
+        &self,
+        ui: &mut egui::Ui,
+        name: &str,
+        label: &str,
+        selected: bool,
+        tip: &str,
+        running: bool,
+    ) -> egui::Response {
+        self.command_state(ui, name, label, selected, tip, true, running)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn command_state(
+        &self,
+        ui: &mut egui::Ui,
+        name: &str,
+        label: &str,
+        selected: bool,
+        tip: &str,
+        enabled: bool,
+        running: bool,
     ) -> egui::Response {
         let cell = Vec2::new(cmd_cell_w(font_zoom_factor(ui)), CMD_H);
         let sense = if enabled {
@@ -442,7 +489,7 @@ impl IconSet {
             rect.top() + 22.0
         };
         let icon_center = egui::pos2(rect.center().x, icon_y);
-        let tint = self.state_tint(name, selected, hover_t, enabled);
+        let tint = self.command_tint(name, selected, hover_t, enabled, running);
         if let Some(img) = self.tinted_image(name, tint) {
             // Exact square cell — no stretch; texture already pre-scaled to 2×.
             let mut img = img
@@ -639,6 +686,30 @@ impl IconSet {
         tip: &str,
         enabled: bool,
     ) -> egui::Response {
+        self.command_compact_state(ui, name, selected, tip, enabled, false)
+    }
+
+    /// Collapsed ribbon command whose glyph turns green while `running`.
+    pub fn command_compact_running(
+        &self,
+        ui: &mut egui::Ui,
+        name: &str,
+        selected: bool,
+        tip: &str,
+        running: bool,
+    ) -> egui::Response {
+        self.command_compact_state(ui, name, selected, tip, true, running)
+    }
+
+    fn command_compact_state(
+        &self,
+        ui: &mut egui::Ui,
+        name: &str,
+        selected: bool,
+        tip: &str,
+        enabled: bool,
+        running: bool,
+    ) -> egui::Response {
         let cell = Vec2::new(COMPACT_W, COMPACT_H);
         let sense = if enabled {
             Sense::click()
@@ -658,7 +729,7 @@ impl IconSet {
         let hover_t = hover_anim(ui, &response, enabled);
         paint_button_chip(ui, rect, selected && enabled, hover_t);
 
-        let tint = self.state_tint(name, selected, hover_t, enabled);
+        let tint = self.command_tint(name, selected, hover_t, enabled, running);
         if let Some(img) = self.tinted_image(name, tint) {
             let mut img = img
                 .fit_to_exact_size(Vec2::splat(COMPACT_ICON))

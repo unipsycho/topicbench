@@ -16,6 +16,8 @@ use std::time::{Duration, Instant};
 
 const BASE: &str = "http://127.0.0.1:7853";
 const POLL: Duration = Duration::from_millis(700);
+/// Slower poll while the window is closed — just enough to light the ribbon icon.
+const IDLE_POLL: Duration = Duration::from_secs(3);
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct SpMetric {
@@ -77,6 +79,13 @@ pub struct SpStatus {
     pub last_event: Option<String>,
 }
 
+impl SpStatus {
+    /// Online or trying to be (connecting / waiting for the primary host).
+    pub fn is_running(&self) -> bool {
+        matches!(self.state.as_str(), "online" | "connecting" | "waiting_host")
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct Preset {
     pub key: String,
@@ -135,7 +144,8 @@ impl SparkplugClient {
                     Err(mpsc::RecvTimeoutError::Disconnected) => return,
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
                 }
-                if a2.load(Ordering::Relaxed) && last_poll.elapsed() >= POLL {
+                let every = if a2.load(Ordering::Relaxed) { POLL } else { IDLE_POLL };
+                if last_poll.elapsed() >= every {
                     last_poll = Instant::now();
                     let r = crate::pro::sim_client::sidecar_call(
                         BASE, &mut token, "GET", "/sparkplug/sims", None,
@@ -171,9 +181,15 @@ impl SparkplugClient {
         Self { snap, tx, results, active }
     }
 
-    /// Poll only while the window is showing.
+    /// Fast poll while the window is showing; slow background poll otherwise.
     pub fn set_active(&self, on: bool) {
         self.active.store(on, Ordering::Relaxed);
+    }
+
+    /// True when any edge node is online or trying to be (ribbon running tint).
+    pub fn any_running(&self) -> bool {
+        let s = self.snap.lock().unwrap_or_else(|e| e.into_inner());
+        s.error.is_none() && s.statuses.iter().any(|st| st.is_running())
     }
 
     pub fn snapshot(&self) -> Snapshot {

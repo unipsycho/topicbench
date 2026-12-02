@@ -141,12 +141,20 @@ impl MqttMonitorApp {
                 self.color_rules_open,
                 self.scenarios_open,
             ];
+            // Green glyph while generators / edge nodes run, even with the panel closed.
+            let running = [
+                self.sim_client.status_strip_label().is_some(),
+                self.sparkplug.is_running(),
+                false,
+                false,
+                false,
+            ];
             let mut clicks = [false; 5];
             if mode == SectionMode::Full {
                 for i in 0..5 {
                     clicks[i] = self
                         .icons
-                        .command(ui, names[i], labels[i], selected[i], tips[i])
+                        .command_running(ui, names[i], labels[i], selected[i], tips[i], running[i])
                         .clicked();
                 }
             } else {
@@ -154,7 +162,7 @@ impl MqttMonitorApp {
                 ribbon_compact_columns(ui, 5, |i, ui| {
                     clicks[i] = self
                         .icons
-                        .command_compact(ui, names[i], selected[i], tips[i])
+                        .command_compact_running(ui, names[i], selected[i], tips[i], running[i])
                         .clicked();
                 });
             }
