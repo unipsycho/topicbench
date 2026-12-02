@@ -129,7 +129,7 @@ pub fn payload_preview_job(payload: &str, max_chars: usize, font_size: f32) -> L
 
 /// Draw pretty JSON left-aligned with syntax colors. `id_salt` must be unique per row.
 /// `max_height`: `None` fills available height (Payload panel); sticky cards pass a cap.
-pub fn draw_pretty(ui: &mut egui::Ui, pretty: &str, id_salt: impl Hash, max_height: Option<f32>) {
+pub fn draw_pretty(ui: &mut egui::Ui, pretty: &str, id_salt: impl Hash + std::fmt::Debug, max_height: Option<f32>) {
     let font_size = egui::TextStyle::Monospace.resolve(ui.style()).size;
     let height = max_height.unwrap_or_else(|| ui.available_height().max(80.0));
     ui.with_layout(Layout::top_down(Align::LEFT), |ui| {
@@ -155,7 +155,7 @@ pub fn draw_pretty(ui: &mut egui::Ui, pretty: &str, id_salt: impl Hash, max_heig
 
 /// Hover UI with its own ScrollArea (sticky/tooltips that aren't inside another SA).
 #[allow(dead_code)]
-pub fn hover_payload(ui: &mut egui::Ui, payload: &str, id_salt: impl Hash) {
+pub fn hover_payload(ui: &mut egui::Ui, payload: &str, id_salt: impl Hash + std::fmt::Debug) {
     if let Some(pretty) = try_pretty_json(payload) {
         draw_pretty(ui, &pretty, id_salt, Some(220.0));
     } else {
@@ -305,7 +305,8 @@ fn push_bg(
     }
     job.sections.push(LayoutSection {
         leading_space: 0.0,
-        byte_range: start..end,
+        byte_range: egui::text::ByteIndex(start)..egui::text::ByteIndex(end),
+        wrap_indent: 0.0,
         format: TextFormat {
             font_id: font,
             color,
@@ -375,8 +376,8 @@ fn apply_span_backgrounds(
     }
     let old = std::mem::take(&mut job.sections);
     for sec in old {
-        let cursor = sec.byte_range.start;
-        let end = sec.byte_range.end.min(len);
+        let cursor = sec.byte_range.start.0;
+        let end = sec.byte_range.end.0.min(len);
         // Collect cut points inside this section from hit edges.
         let mut cuts = vec![cursor, end];
         for &(hs, he) in hits.iter().chain(change_hits.iter()) {
@@ -406,7 +407,8 @@ fn apply_span_backgrounds(
             }
             job.sections.push(LayoutSection {
                 leading_space: 0.0,
-                byte_range: a..b,
+                byte_range: egui::text::ByteIndex(a)..egui::text::ByteIndex(b),
+                wrap_indent: 0.0,
                 format: fmt,
             });
         }
@@ -444,7 +446,7 @@ mod tests {
     fn highlight_covers_all_bytes() {
         let src = "{\n  \"ok\": true,\n  \"n\": 2.5\n}";
         let job = highlight_job(src, 12.0);
-        let covered: usize = job.sections.iter().map(|s| s.byte_range.len()).sum();
+        let covered: usize = job.sections.iter().map(|s| (s.byte_range.end.0 - s.byte_range.start.0)).sum();
         assert_eq!(covered, src.len());
         assert_eq!(job.halign, Align::LEFT);
     }
@@ -459,7 +461,7 @@ mod tests {
     #[test]
     fn row_preview_job_covers_bytes() {
         let job = row_preview_job("definition", r#"{"a":1,"b":"x"}"#, 80, 12.0);
-        let covered: usize = job.sections.iter().map(|s| s.byte_range.len()).sum();
+        let covered: usize = job.sections.iter().map(|s| (s.byte_range.end.0 - s.byte_range.start.0)).sum();
         assert_eq!(covered, job.text.len());
         assert!(job.text.starts_with("definition = "));
         assert_eq!(job.sections[0].format.color, topic_path_color());
@@ -468,7 +470,7 @@ mod tests {
     #[test]
     fn payload_preview_job_covers_bytes() {
         let job = payload_preview_job(r#"{"a":1}"#, 80, 12.0);
-        let covered: usize = job.sections.iter().map(|s| s.byte_range.len()).sum();
+        let covered: usize = job.sections.iter().map(|s| (s.byte_range.end.0 - s.byte_range.start.0)).sum();
         assert_eq!(covered, job.text.len());
         assert!(!job.text.contains('='));
     }

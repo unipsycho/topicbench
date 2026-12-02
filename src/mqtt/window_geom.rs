@@ -109,7 +109,7 @@ pub fn capture(ctx: &egui::Context) -> Option<WinGeom> {
         let (w, h) = if let Some(inner) = vp.inner_rect {
             (inner.width(), inner.height())
         } else {
-            let r = i.screen_rect();
+            let r = i.content_rect();
             if r.width() < 32.0 || r.height() < 32.0 {
                 return None;
             }

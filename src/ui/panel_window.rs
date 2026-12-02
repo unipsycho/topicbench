@@ -81,7 +81,7 @@ const HOSTED_KEY: &str = "tb_panel_window_hosted";
 
 /// True while a panel body is drawn inside [`show`]; the body should not draw its own title/close.
 pub fn hosted(ctx: &egui::Context) -> bool {
-    ctx.data(|d| d.get_temp::<bool>(egui::Id::new(HOSTED_KEY)).unwrap_or(false))
+    ctx.data(|d| d.get_temp::<bool>(egui::Id::unique(HOSTED_KEY)).unwrap_or(false))
 }
 
 /// What the user did in the header this frame.
@@ -156,14 +156,14 @@ pub fn show(
     if !popped {
         let mut act = HeaderAction::default();
         egui::Window::new(spec.title)
-            .id(egui::Id::new(("tb_panel_window_v2", spec.key)))
+            .id(egui::Id::unique(("tb_panel_window_v2", spec.key)))
             .order(egui::Order::Foreground)
             .title_bar(false)
             .collapsible(false)
             .resizable(true)
             .default_size(spec.default_size)
             .min_size(spec.min)
-            .max_size(ctx.screen_rect().size() * 0.95)
+            .max_size(ctx.content_rect().size() * 0.95)
             .frame(window_frame(ctx))
             .show(ctx, |ui| {
                 act = header_bar_keyed(ui, spec.key, tex.as_ref(), icons, spec.title, spec.subtitle, Some(false));
@@ -190,10 +190,10 @@ pub fn show(
                 host_body(ui, &mut body);
             };
             match class {
-                ViewportClass::Embedded => {
+                ViewportClass::EmbeddedWindow => {
                     // Platform cannot make native windows: fall back to the in-app frame.
                     egui::Window::new(spec.title)
-                        .id(egui::Id::new(("tb_panel_window_v2", spec.key)))
+                        .id(egui::Id::unique(("tb_panel_window_v2", spec.key)))
                         .order(egui::Order::Foreground)
                         .title_bar(false)
                         .collapsible(false)
@@ -228,7 +228,7 @@ pub fn show(
 
 fn host_body(ui: &mut egui::Ui, body: &mut impl FnMut(&mut egui::Ui)) {
     let ctx = ui.ctx().clone();
-    ctx.data_mut(|d| d.insert_temp(egui::Id::new(HOSTED_KEY), true));
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(HOSTED_KEY), true));
     // Decouple the window size from the body. A body that fills "available" space, or that
     // overshoots by a few pixels (spacing, grips), would otherwise be followed by the window
     // every frame and creep wider and taller for ever. Reserve exactly the space we were
@@ -248,11 +248,11 @@ fn host_body(ui: &mut egui::Ui, body: &mut impl FnMut(&mut egui::Ui)) {
     );
     child.set_clip_rect(inner.intersect(ui.clip_rect()));
     body(&mut child);
-    ctx.data_mut(|d| d.insert_temp(egui::Id::new(HOSTED_KEY), false));
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(HOSTED_KEY), false));
 }
 
 pub fn window_frame(ctx: &egui::Context) -> egui::Frame {
-    egui::Frame::window(&ctx.style())
+    egui::Frame::window(&ctx.global_style())
         .fill(CHROME_BG())
         .inner_margin(egui::Margin::ZERO)
         .corner_radius(10.0)

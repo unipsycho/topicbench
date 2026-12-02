@@ -2,7 +2,7 @@
 name = "topicbench"
 version = "1.5.0"
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.95"
 description = "TopicBench — multi-broker MQTT explorer and monitor"
 authors = ["Agile Automation <mike@agileautomation.ca>"]
 license = "MIT OR Apache-2.0"
@@ -10,9 +10,9 @@ readme = "README.md"
 
 [dependencies]
 # ArtCraft Crafting Apps (PhotoCraft/DesignCraft/FilmCraft) use egui; eframe is the official shell.
-# 0.31.x matches Rust >= 1.80 (image has 1.83). Bump toward latest when rustup can update.
 # persistence → main window pos/size + egui memory (panel splitters) under config/eframe.
-eframe = { version = "0.31", default-features = true, features = ["wayland", "x11", "persistence"] }
+# glow (OpenGL) renderer kept explicitly: 0.38 defaults to wgpu, and glow lets us keep vsync off (Hyprland ANR).
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "links", "glow", "web_screen_reader", "wayland", "x11", "persistence"] }
 # Sync MQTT client: run EventLoop on a worker thread; feed UI via channels (fits egui).
 # websocket = MQTT over WS/WSS; use-rustls is rumqttc default (TLS + WSS).
 rumqttc = { version = "0.24", features = ["websocket", "use-rustls"] }
@@ -34,7 +34,7 @@ ed25519-dalek = "2"
 base64 = "0.22"
 # Fresh MQTT client IDs when a profile opts into Unique client ID (UUID).
 uuid = { version = "1", features = ["v4"] }
-egui-phosphor = "0.9"
+egui-phosphor = "0.14"
 ab_glyph = "0.2"
 
 # Windows MachineGuid for Pro license machine binding (Linux uses /etc/machine-id).

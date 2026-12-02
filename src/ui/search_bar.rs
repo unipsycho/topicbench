@@ -306,7 +306,7 @@ fn group_state(ui: &mut egui::Ui, filter: &mut SearchFilter, fill_width: bool) -
 }
 
 pub fn draw(ui: &mut egui::Ui, filter: &mut SearchFilter, request_focus: &mut bool) {
-    let mid = egui::Id::new("search_bar_measured");
+    let mid = egui::Id::unique("search_bar_measured");
     let mut m: Measured = ui.ctx().data_mut(|d| d.get_temp(mid)).unwrap_or_default();
     let avail = ui.available_width();
     // Side by side only when both groups fit on one row; otherwise stack.

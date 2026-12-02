@@ -51,7 +51,7 @@ fn main() -> eframe::Result<()> {
         viewport,
         // Vsync Wait + off-workspace frame callbacks = swap_buffers can stall the
         // event loop so Hyprland xdg_wm_base pings miss → ANR on desktop switch.
-        vsync: false,
+        glow_options: eframe::egui_glow::GlowConfiguration { vsync: false, ..Default::default() },
         persist_window: true,
         persistence_path: Some(persistence_path),
         ..Default::default()

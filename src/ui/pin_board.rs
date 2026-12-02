@@ -250,7 +250,7 @@ fn draw_sticky(
     let topic = pin.topic.clone();
 
     // Card actions stay quiet until the pointer is on this card (last frame's hover).
-    let hot_key = egui::Id::new(("sticky-hot", key));
+    let hot_key = egui::Id::unique(("sticky-hot", key));
     let card_hot = ui.ctx().animate_bool_with_time(
         hot_key,
         ui.ctx().data(|d| d.get_temp::<bool>(hot_key).unwrap_or(false)),
@@ -313,7 +313,7 @@ fn draw_sticky(
                         .max(tiny_btn + 48.0);
 
                     let topic_font = egui::TextStyle::Monospace.resolve(ui.style());
-                    let topic_galley = ui.fonts(|f| {
+                    let topic_galley = ui.fonts_mut(|f| {
                         f.layout_no_wrap(pin.topic.clone(), topic_font, Color32::WHITE)
                     });
                     let topic_row_w = tiny_btn + gap + topic_galley.size().x;
@@ -405,7 +405,7 @@ fn draw_sticky(
                                 let font = egui::FontId::monospace(
                                     egui::TextStyle::Small.resolve(ui.style()).size.max(8.0),
                                 );
-                                let w = ui.fonts(|f| {
+                                let w = ui.fonts_mut(|f| {
                                     f.layout_no_wrap(text.clone(), font.clone(), CHROME_MUTED()).size().x
                                 }) + 10.0;
                                 let (r, _) = ui.allocate_exact_size(
@@ -500,7 +500,7 @@ fn draw_sticky(
             egui::vec2(GRIP_W, row_rect.height()),
         );
         icons::paint_drag_grip(ui, grip_rect);
-        let grip_id = egui::Id::new(("sticky_grip", key));
+        let grip_id = egui::Id::unique(("sticky_grip", key));
         let grip_response = hover_tip::attach(
             ui.interact(grip_rect, grip_id, Sense::drag())
                 .on_hover_cursor(CursorIcon::Grab),
@@ -539,7 +539,7 @@ fn draw_sticky(
         // Whole card is the drop target (insert before/after by pointer Y).
         let drop_response = ui.interact(
             row_rect,
-            egui::Id::new(("sticky_drop", key)),
+            egui::Id::unique(("sticky_drop", key)),
             Sense::hover(),
         );
         if let Some(payload) = drop_response.dnd_hover_payload::<StickyDnd>() {
@@ -590,7 +590,7 @@ fn draw_fixed_wrap(
     ui: &mut egui::Ui,
     text: RichText,
     height: f32,
-    id_salt: impl std::hash::Hash,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
 ) {
     egui::ScrollArea::vertical()
         .id_salt(id_salt)
@@ -793,7 +793,7 @@ pub fn draw_value_payload(
     ui: &mut egui::Ui,
     payload: &str,
     history: Option<&std::collections::VecDeque<HistorySample>>,
-    id_salt: impl std::hash::Hash,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
     max_json_height: Option<f32>,
 ) {
     if let Some(pretty) = json_view::try_pretty_json(payload) {

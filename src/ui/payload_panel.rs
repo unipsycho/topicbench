@@ -329,9 +329,9 @@ pub fn draw_undocked_viewports(
                     );
                 };
                 match class {
-                    ViewportClass::Embedded => {
+                    ViewportClass::EmbeddedWindow => {
                         egui::Window::new(&title)
-                            .id(egui::Id::new((
+                            .id(egui::Id::unique((
                                 "payload_pop_win",
                                 profile_id.as_str(),
                                 topic.as_str(),
@@ -400,7 +400,7 @@ fn draw_topic_body(
     profile_id: &str,
     profile_name: &str,
     topic: &str,
-    id_salt: impl std::hash::Hash,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
     mut actions: Option<(&mut bool, &mut bool)>,
     history_fwd: Option<&HistoryForwarder>,
     mut payload_scrub: Option<&mut PayloadScrub>,
@@ -781,9 +781,9 @@ fn draw_payload_scrub_controls(
     }
     // Left/Right when the find field does not own focus.
     let find_focused = ui.memory(|m| {
-        m.has_focus(egui::Id::new("payload_find_edit"))
-            || m.has_focus(egui::Id::new("payload_find_edit_dock"))
-            || m.has_focus(egui::Id::new("payload_find_edit_float"))
+        m.has_focus(egui::Id::unique("payload_find_edit"))
+            || m.has_focus(egui::Id::unique("payload_find_edit_dock"))
+            || m.has_focus(egui::Id::unique("payload_find_edit_float"))
     });
     if !find_focused {
         if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::ArrowLeft)) {
@@ -910,7 +910,7 @@ fn draw_search_bar(
         let edit_w = (ui.available_width() - trail_w).max(40.0);
         let edit = ui.add(
             egui::TextEdit::singleline(&mut search.query)
-                .id(egui::Id::new("payload_find_edit"))
+                .id(egui::Id::unique("payload_find_edit"))
                 .desired_width(edit_w)
                 .hint_text("Find…")
                 .font(egui::TextStyle::Monospace),
@@ -956,7 +956,7 @@ fn draw_searchable_body(
     ui: &mut egui::Ui,
     display: &str,
     is_json: bool,
-    id_salt: impl std::hash::Hash,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
     search: &mut PayloadSearch,
     message_count: u64,
     icons: &IconSet,

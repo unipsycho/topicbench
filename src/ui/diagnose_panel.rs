@@ -185,9 +185,9 @@ impl DiagnosePanel {
     ) {
         self.poll_probe();
         self.maybe_probe(ctx);
-        ctx.data_mut(|d| d.insert_temp(egui::Id::new(READY_KEY), self.ready()));
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique(READY_KEY), self.ready()));
 
-        if let Some(id) = ctx.data_mut(|d| d.remove_temp::<String>(egui::Id::new(REQUEST_KEY))) {
+        if let Some(id) = ctx.data_mut(|d| d.remove_temp::<String>(egui::Id::unique(REQUEST_KEY))) {
             self.start(ctx, profiles, &id);
         }
         self.poll_run(ctx);
@@ -331,7 +331,7 @@ impl DiagnosePanel {
         let pill = status_pill(running, report.as_ref());
         let mut close = false;
         // Tall results (auto-setup table) scroll instead of running off the screen.
-        let max_body_h = (ctx.screen_rect().height() * 0.85 - 110.0).max(240.0);
+        let max_body_h = (ctx.content_rect().height() * 0.85 - 110.0).max(240.0);
 
         egui::Window::new(title.clone())
             .order(egui::Order::Foreground)
@@ -804,7 +804,7 @@ fn changes_between(cur: &Settings, next: &Settings) -> Vec<String> {
 /// True when the Diagnose button should be drawn (licensed, sidecar up, capability present).
 pub fn button_visible(ctx: &egui::Context) -> bool {
     ctx.data(|d| {
-        d.get_temp::<bool>(egui::Id::new(READY_KEY))
+        d.get_temp::<bool>(egui::Id::unique(READY_KEY))
             .unwrap_or(false)
     })
 }
@@ -812,7 +812,7 @@ pub fn button_visible(ctx: &egui::Context) -> bool {
 /// Square stethoscope button, drawn in the same row as Connect / Disconnect.
 /// Ask the app to open Diagnose for `profile_id` (same as clicking the stethoscope).
 pub fn request_open(ctx: &egui::Context, profile_id: &str) {
-    ctx.data_mut(|d| d.insert_temp(egui::Id::new(REQUEST_KEY), profile_id.to_string()));
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique(REQUEST_KEY), profile_id.to_string()));
 }
 
 pub fn draw_button(
@@ -841,7 +841,7 @@ pub fn draw_button(
     )
     .clicked();
     if clicked {
-        ctx.data_mut(|d| d.insert_temp(egui::Id::new(REQUEST_KEY), profile_id.to_string()));
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique(REQUEST_KEY), profile_id.to_string()));
     }
 }
 

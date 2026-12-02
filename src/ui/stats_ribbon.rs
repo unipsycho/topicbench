@@ -82,7 +82,7 @@ pub fn draw_group(ui: &mut egui::Ui, stats: &TrafficStats) {
 }
 
 fn measure_line(ui: &egui::Ui, text: &str, size: f32) -> f32 {
-    ui.fonts(|f| {
+    ui.fonts_mut(|f| {
         f.layout_no_wrap(text.to_owned(), FontId::proportional(size), CHROME_TEXT())
             .size()
             .x
@@ -98,7 +98,7 @@ fn paint_centered(
     size: f32,
     color: egui::Color32,
 ) {
-    let galley = ui.fonts(|f| {
+    let galley = ui.fonts_mut(|f| {
         f.layout_no_wrap(text.to_owned(), FontId::proportional(size), color)
     });
     let pos = egui::pos2(cx - galley.size().x * 0.5, top + (row_h - galley.size().y) * 0.5);
@@ -134,7 +134,7 @@ fn paint_centered_proj(
             ..Default::default()
         },
     );
-    let galley = ui.fonts(|f| f.layout_job(job));
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
     let pos = egui::pos2(cx - galley.size().x * 0.5, top + (row_h - galley.size().y) * 0.5);
     ui.painter().galley(pos, galley, CHROME_CAPTION());
 }

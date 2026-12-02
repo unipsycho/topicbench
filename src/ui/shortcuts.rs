@@ -195,7 +195,7 @@ fn chord(i: &mut egui::InputState, mods: Modifiers, key: Key) -> bool {
 
 /// Consume matching chords; skip plain Delete/arrows/`?` while a text field has focus.
 pub fn consume(ctx: &egui::Context) -> Vec<Action> {
-    let typing = ctx.wants_keyboard_input();
+    let typing = ctx.egui_wants_keyboard_input();
     let mut out = Vec::new();
     ctx.input_mut(|i| {
         // COMMAND = Ctrl on Linux/Windows, Cmd on macOS.

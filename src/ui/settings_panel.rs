@@ -111,7 +111,7 @@ pub fn draw(
     theme: ThemeSection<'_>,
 ) {
     // Title strip lives in the settings window header (settings_modal.rs).
-    let tab_id = egui::Id::new("settings_tab");
+    let tab_id = egui::Id::unique("settings_tab");
     let mut tab = ui
         .ctx()
         .data(|d| d.get_temp::<SettingsTab>(tab_id))
@@ -438,7 +438,7 @@ fn draw_machine_id_controls(ui: &mut egui::Ui) {
                     egui::TextEdit::singleline(&mut id_view)
                         .font(egui::TextStyle::Monospace)
                         .desired_width(id_w)
-                        .frame(false)
+                        .frame(egui::Frame::NONE)
                         .interactive(false)
                         .text_color(CHROME_TEXT()),
                 );
@@ -449,13 +449,13 @@ fn draw_machine_id_controls(ui: &mut egui::Ui) {
                 {
                     ui.ctx().copy_text(id.clone());
                     ui.memory_mut(|m| {
-                        m.data.insert_temp(egui::Id::new("settings_mid_copied"), true);
+                        m.data.insert_temp(egui::Id::unique("settings_mid_copied"), true);
                     });
                 }
             });
             if ui.memory(|m| {
                 m.data
-                    .get_temp::<bool>(egui::Id::new("settings_mid_copied"))
+                    .get_temp::<bool>(egui::Id::unique("settings_mid_copied"))
                     .unwrap_or(false)
             }) {
                 ui.label(RichText::new("Copied.").small().color(CHROME_MUTED()));
@@ -470,7 +470,7 @@ fn draw_machine_id_controls(ui: &mut egui::Ui) {
 
     ui.add_space(6.0);
     // Off-thread native save dialog — avoid Linux Wayland "app hung" ANR.
-    let license_dlg = egui::Id::new("dlg_license_request");
+    let license_dlg = egui::Id::unique("dlg_license_request");
     if ui
         .button("Save license-request.json…")
         .on_hover_text(
@@ -497,12 +497,12 @@ fn draw_machine_id_controls(ui: &mut egui::Ui) {
         };
         ui.memory_mut(|m| {
             m.data
-                .insert_temp(egui::Id::new("settings_mid_save_msg"), msg);
+                .insert_temp(egui::Id::unique("settings_mid_save_msg"), msg);
         });
     }
     if let Some(msg) = ui.memory(|m| {
         m.data
-            .get_temp::<String>(egui::Id::new("settings_mid_save_msg"))
+            .get_temp::<String>(egui::Id::unique("settings_mid_save_msg"))
     }) {
         ui.label(RichText::new(msg).small().color(CHROME_MUTED()));
     }

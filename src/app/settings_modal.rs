@@ -215,7 +215,7 @@ impl MqttMonitorApp {
 
         if self.shortcuts_open {
             let mut close_shortcuts = false;
-            let modal = egui::Modal::new(egui::Id::new("mqtt_master_shortcuts")).show(ctx, |ui| {
+            let modal = egui::Modal::new(egui::Id::unique("mqtt_master_shortcuts")).show(ctx, |ui| {
                 ui.set_min_width(480.0);
                 ui.set_max_width(560.0);
                 egui::ScrollArea::vertical()
@@ -274,12 +274,12 @@ impl MqttMonitorApp {
             let header_tex = self.icons.get("configuration_sliders").cloned();
             let mut header_close = false;
             egui::Window::new("Settings")
-                .id(egui::Id::new("mqtt_master_settings"))
+                .id(egui::Id::unique("mqtt_master_settings"))
                 .order(egui::Order::Foreground)
                 .title_bar(false)
                 .collapsible(false)
                 .resizable(false)
-                .default_pos(ctx.screen_rect().center() - egui::vec2(300.0, 260.0))
+                .default_pos(ctx.content_rect().center() - egui::vec2(300.0, 260.0))
                 .frame(crate::ui::panel_window::window_frame(ctx))
                 .show(ctx, |ui| {
                 ui.set_width(600.0);
@@ -398,15 +398,15 @@ impl MqttMonitorApp {
     /// About — Modbus Bench Window + scrim; Pro chips fade in after ~2s.
     fn draw_about_modal(&mut self, ctx: &egui::Context) {
         // Scrim — click outside closes (Modbus / Protocol Bench pattern).
-        let screen = ctx.screen_rect();
-        let scrim = egui::Area::new(egui::Id::new("tb_about_scrim"))
+        let screen = ctx.content_rect();
+        let scrim = egui::Area::new(egui::Id::unique("tb_about_scrim"))
             .order(egui::Order::Middle)
             .fixed_pos(screen.min)
             .interactable(true)
             .show(ctx, |ui| {
                 let (rect, resp) = ui.allocate_exact_size(screen.size(), egui::Sense::click());
                 ui.painter()
-                    .rect_filled(rect, egui::Rounding::ZERO, Color32::from_black_alpha(78));
+                    .rect_filled(rect, egui::CornerRadius::ZERO, Color32::from_black_alpha(78));
                 resp
             });
         if scrim.inner.clicked() {
@@ -448,7 +448,7 @@ impl MqttMonitorApp {
             .corner_radius(10.0)
             .inner_margin(egui::Margin::symmetric(24, 18));
         egui::Window::new("About Topic Bench")
-            .id(egui::Id::new("topicbench_about"))
+            .id(egui::Id::unique("topicbench_about"))
             .title_bar(false)
             .collapsible(false)
             .resizable(false)
@@ -466,7 +466,7 @@ impl MqttMonitorApp {
                         egui::pos2(area.right() - btn, area.top()),
                         egui::vec2(btn, btn),
                     );
-                    let resp = ui.interact(btn_rect, ui.id().with("about_close"), egui::Sense::click());
+                    let resp = ui.interact(btn_rect, ui.scope_id().with("about_close"), egui::Sense::click());
                     let ink = if resp.hovered() {
                         CHROME_TEXT()
                     } else {
@@ -658,7 +658,7 @@ impl MqttMonitorApp {
         let mut skip_clicked = false;
         let mut dismiss = false;
 
-        let modal = egui::Modal::new(egui::Id::new("mqtt_master_update")).show(ctx, |ui| {
+        let modal = egui::Modal::new(egui::Id::unique("mqtt_master_update")).show(ctx, |ui| {
             ui.set_min_width(440.0);
             ui.set_max_width(520.0);
 
@@ -781,7 +781,7 @@ impl MqttMonitorApp {
 
 /// Chip outer size (pad included) — measure without painting.
 fn about_chip_size(ui: &egui::Ui, tag: &str) -> egui::Vec2 {
-    let galley = ui.fonts(|f| {
+    let galley = ui.fonts_mut(|f| {
         f.layout_no_wrap(tag.to_owned(), FontId::proportional(12.0), Color32::WHITE)
     });
     galley.size() + egui::vec2(10.0, 5.0) * 2.0
@@ -863,7 +863,7 @@ fn about_tag_chip_at(ui: &mut egui::Ui, rect: egui::Rect, tag: &str, alpha: f32)
         )
     };
     let pad = egui::vec2(10.0, 5.0);
-    let galley = ui.fonts(|f| f.layout_no_wrap(tag.to_owned(), FontId::proportional(12.0), ink));
+    let galley = ui.fonts_mut(|f| f.layout_no_wrap(tag.to_owned(), FontId::proportional(12.0), ink));
     let chrome = rect.shrink(0.5);
     let painter = ui.painter();
     painter.rect_filled(chrome, 6.0, fill);

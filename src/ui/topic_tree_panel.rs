@@ -64,7 +64,7 @@ fn rate_label(ui: &mut egui::Ui, rate: f32) {
 }
 
 fn hover_active_key() -> egui::Id {
-    egui::Id::new("topic_tree_hover_active")
+    egui::Id::unique("topic_tree_hover_active")
 }
 
 /// Drop any open tree tip (call when Settings / Shortcuts modal opens).
@@ -98,7 +98,7 @@ enum TreeDeferred {
 }
 
 fn deferred_key() -> egui::Id {
-    egui::Id::new("topic_tree_menu_deferred")
+    egui::Id::unique("topic_tree_menu_deferred")
 }
 
 fn defer(ctx: &egui::Context, action: TreeDeferred) {
@@ -202,7 +202,7 @@ fn leaf_menu(
         pick = Some(MenuChoice::Remove);
     }
     if pick.is_some() {
-        ui.close_menu();
+        ui.close();
     }
     pick
 }
@@ -248,7 +248,7 @@ fn branch_menu(ui: &mut egui::Ui, retained_count: usize, bookmarked: Option<bool
         pick = Some(MenuChoice::Remove);
     }
     if pick.is_some() {
-        ui.close_menu();
+        ui.close();
     }
     pick
 }
@@ -444,10 +444,10 @@ pub fn draw_undocked_viewports(
                 };
 
                 match class {
-                    ViewportClass::Embedded => {
+                    ViewportClass::EmbeddedWindow => {
                         // Backend cannot spawn real windows — fall back to an egui Window.
                         egui::Window::new(&title)
-                            .id(egui::Id::new(("topic_tree_pop_win", profile_id.as_str())))
+                            .id(egui::Id::unique(("topic_tree_pop_win", profile_id.as_str())))
                             .default_size([440.0, 560.0])
                             .show(ctx, |ui| {
                                 egui::ScrollArea::vertical()
@@ -580,7 +580,7 @@ fn draw_broker_block(
                 };
                 let rec_icon = if recording { "record_red" } else { "record" };
                 // Off-thread save dialog — cancel keeps recording running.
-                let rec_dlg = egui::Id::new("dlg_tree_record").with(profile_id);
+                let rec_dlg = egui::Id::unique("dlg_tree_record").with(profile_id);
                 if icons.tiny_header(ui, rec_icon, false, &tip).clicked() {
                     if recording {
                         let name = crate::pro::recording::RecordingStore::default_filename(
@@ -688,7 +688,7 @@ fn draw_broker_block(
 
 /// Stable id for a tree collapsing node (independent of UI nesting).
 fn tree_id(profile_id: &str, path: &str) -> egui::Id {
-    egui::Id::new(("topic-tree", profile_id, path))
+    egui::Id::unique(("topic-tree", profile_id, path))
 }
 
 fn is_selected(pins: &PinBoard, profile_id: &str, topic: &str) -> bool {
@@ -1067,7 +1067,7 @@ fn revision_count_label(ui: &mut egui::Ui, count: u64) {
     let text = format!("{count}");
     let small = egui::TextStyle::Small.resolve(ui.style());
     let font = FontId::monospace((small.size * 0.95).max(8.0));
-    let text_w = ui.fonts(|f| f.layout_no_wrap(text.clone(), font.clone(), CHROME_MUTED()).size().x);
+    let text_w = ui.fonts_mut(|f| f.layout_no_wrap(text.clone(), font.clone(), CHROME_MUTED()).size().x);
     let pad_r = 5.0_f32; // badge clears the row/content clip
     let pad_l = 4.0_f32;
     let badge_w = text_w + 10.0;
@@ -1137,7 +1137,7 @@ fn leaf_row(
     let row_w = (ui.available_width() - flash::ITEM_CLIP_CLEAR).max(32.0);
     // Hover wash goes *under* the row: reserve the shape slot now, fill it after layout.
     let hover_bg = ui.painter().add(egui::Shape::Noop);
-    let hover_key = egui::Id::new(("tree-row-hover", profile_id, full_topic));
+    let hover_key = egui::Id::unique(("tree-row-hover", profile_id, full_topic));
     let row_hot = ui.ctx().animate_bool_with_time(
         hover_key,
         ui.ctx().data(|d| d.get_temp::<bool>(hover_key).unwrap_or(false)),
@@ -1265,7 +1265,7 @@ fn leaf_row(
                                 .unwrap_or(Color32::from_rgb(90, 190, 120))
                         });
                         let font_size = egui::TextStyle::Monospace.resolve(ui.style()).size;
-                        let char_w = ui.fonts(|f| {
+                        let char_w = ui.fonts_mut(|f| {
                             f.glyph_width(&FontId::monospace(font_size), 'M').max(1.0)
                         });
                         let max_chars =
@@ -1312,7 +1312,7 @@ fn leaf_row(
                         scrollable_hover(
                             ui,
                             &data_resp,
-                            egui::Id::new(("tree-tip", profile_id, full_topic)),
+                            egui::Id::unique(("tree-tip", profile_id, full_topic)),
                             |ui| {
                                 json_view::hover_payload_body(ui, payload);
                             },
@@ -1561,9 +1561,7 @@ fn scrollable_hover(
     let new_y = sa_out
         .inner
         .inner
-        .state
-        .offset
-        .y;
+        .state.clamped_offset().y;
     ctx.data_mut(|d| d.insert_temp(scroll_key, new_y));
     // Keep animating while the user is scrolling the popup.
     if delta != egui::Vec2::ZERO {
@@ -1581,8 +1579,8 @@ pub fn draw_export_modal(
     status: &mut String,
 ) {
     // Drain off-thread save even after the scope modal closes.
-    let export_dlg = egui::Id::new("dlg_tree_export");
-    let export_text_key = egui::Id::new("dlg_tree_export_text");
+    let export_dlg = egui::Id::unique("dlg_tree_export");
+    let export_text_key = egui::Id::unique("dlg_tree_export_text");
     if let Some(path_opt) = crate::ui::native_dialog::poll_path(ctx, export_dlg) {
         if let Some(path) = path_opt {
             if let Some(text) = ctx.data_mut(|d| d.remove_temp::<String>(export_text_key)) {
@@ -1601,7 +1599,7 @@ pub fn draw_export_modal(
     let mut close = false;
     let mut do_export: Option<crate::pro::topic_tree_io::ExportScope> = None;
     let has_selection = pins.last_tree_focus.is_some();
-    let modal = egui::Modal::new(egui::Id::new("topicbench_tree_export")).show(ctx, |ui| {
+    let modal = egui::Modal::new(egui::Id::unique("topicbench_tree_export")).show(ctx, |ui| {
         ui.set_min_width(380.0);
         ui.set_max_width(420.0);
 
@@ -1619,7 +1617,7 @@ pub fn draw_export_modal(
         let mut scope = ui
             .ctx()
             .data(|d| {
-                d.get_temp::<crate::pro::topic_tree_io::ExportScope>(egui::Id::new(
+                d.get_temp::<crate::pro::topic_tree_io::ExportScope>(egui::Id::unique(
                     "tree_export_scope",
                 ))
             })
@@ -1649,7 +1647,7 @@ pub fn draw_export_modal(
             "Entire tree",
         );
         ui.ctx().data_mut(|d| {
-            d.insert_temp(egui::Id::new("tree_export_scope"), scope);
+            d.insert_temp(egui::Id::unique("tree_export_scope"), scope);
         });
 
         ui.add_space(14.0);
@@ -1842,7 +1840,7 @@ impl TreeImportUi {
 }
 
 fn tree_import_browse_dlg() -> egui::Id {
-    egui::Id::new("dlg_tree_import_browse")
+    egui::Id::unique("dlg_tree_import_browse")
 }
 
 fn default_import_target(
@@ -1928,7 +1926,7 @@ pub fn draw_import_modal(
         && !connected.is_empty()
         && !busy;
 
-    let modal = egui::Modal::new(egui::Id::new("topicbench_tree_import")).show(ctx, |ui| {
+    let modal = egui::Modal::new(egui::Id::unique("topicbench_tree_import")).show(ctx, |ui| {
         // Same readable Body size as Simulation / Profiles panels.
         icons::apply_pro_panel_chrome(ui);
         ui.set_min_width(460.0);

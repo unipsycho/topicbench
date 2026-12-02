@@ -405,7 +405,7 @@ fn body(
                 if ui.button(&p.title).on_hover_text(&p.description).clicked() {
                     *awaiting = Some(snap.sims.iter().map(|s| s.id.clone()).collect());
                     client.add_preset(&p.key, &p.title, &default_profile(sessions, profiles));
-                    ui.close_menu();
+                    ui.close();
                 }
             }
         })

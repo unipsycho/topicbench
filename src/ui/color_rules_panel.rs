@@ -310,7 +310,7 @@ fn draw_rule_row(
 
     // Grip — Profiles / Bookmarks pattern: drag only from handle.
     icons::paint_drag_grip(ui, grip_rect);
-    let grip_id = egui::Id::new(("cr_grip", rule_id.as_str()));
+    let grip_id = egui::Id::unique(("cr_grip", rule_id.as_str()));
     let grip_response = ui
         .interact(grip_rect, grip_id, Sense::drag())
         .on_hover_cursor(CursorIcon::Grab)
@@ -379,7 +379,7 @@ fn draw_rule_row(
 
     // Enable fixed; Name / Topic / Match share leftover — cannot push color chips.
     let (name_w, topic_w, match_w) = flex_text_cols(body_rect.width());
-    ui.allocate_new_ui(egui::UiBuilder::new().max_rect(body_rect), |ui| {
+    ui.scope_builder(egui::UiBuilder::new().max_rect(body_rect), |ui| {
         ui.set_min_size(body_rect.size());
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
@@ -440,7 +440,7 @@ fn draw_rule_row(
     });
 
     // Color chips in the fixed right slot (aligned under header; uneven gaps).
-    ui.allocate_new_ui(egui::UiBuilder::new().max_rect(colors_rect), |ui| {
+    ui.scope_builder(egui::UiBuilder::new().max_rect(colors_rect), |ui| {
         ui.set_min_size(colors_rect.size());
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
@@ -476,7 +476,7 @@ fn draw_rule_row(
         });
     });
 
-    ui.allocate_new_ui(egui::UiBuilder::new().max_rect(del_rect), |ui| {
+    ui.scope_builder(egui::UiBuilder::new().max_rect(del_rect), |ui| {
         ui.with_layout(
             egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
             |ui| {
@@ -629,7 +629,7 @@ fn color_chip_cell(
         egui::vec2(COL_CHIP, ROW_H),
         egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
         |ui| {
-            let popup_id = Id::new(("cr_color_pop", rule_id, slot_key));
+            let popup_id = Id::unique(("cr_color_pop", rule_id, slot_key));
             let tip = match slot {
                 Some([r, g, b, a]) => {
                     format!("{label} color · rgba({r},{g},{b},{a}) — click to change")
@@ -638,22 +638,20 @@ fn color_chip_cell(
             };
             let resp = paint_color_chip(ui, slot.as_ref()).on_hover_text(tip);
             if resp.clicked() {
-                ui.memory_mut(|mem| mem.toggle_popup(popup_id));
+                egui::Popup::toggle_id(ui.ctx(), popup_id);
             } else if force_open {
-                ui.memory_mut(|mem| mem.open_popup(popup_id));
+                egui::Popup::open_id(ui.ctx(), popup_id);
             }
             // CloseOnClickOutside: Esc / click-away dismiss; swatch/clear close explicitly.
-            egui::popup::popup_below_widget(
-                ui,
-                popup_id,
-                &resp,
-                egui::popup::PopupCloseBehavior::CloseOnClickOutside,
-                |ui| {
+            egui::Popup::from_response(&resp)
+                .id(popup_id)
+                .open_memory(None)
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                .show(|ui| {
                     // Wide enough for all presets on one row (17 × ~22px).
                     ui.set_min_width((PRESETS.len() as f32) * (SWATCH_W + 4.0) + 16.0);
                     color_swatch_popover(ui, slot, dirty);
-                },
-            );
+                });
         },
     );
 }
@@ -724,7 +722,7 @@ fn color_swatch_popover(ui: &mut egui::Ui, slot: &mut Option<[u8; 4]>, dirty: &m
             {
                 *slot = None;
                 *dirty = true;
-                ui.memory_mut(|mem| mem.close_popup());
+                egui::Popup::close_all(ui.ctx());
             }
         });
     });
@@ -747,7 +745,7 @@ fn color_swatch_popover(ui: &mut egui::Ui, slot: &mut Option<[u8; 4]>, dirty: &m
                     let alpha = alpha_from_y(rect, pos.y);
                     *slot = Some([rgb[0], rgb[1], rgb[2], alpha]);
                     *dirty = true;
-                    ui.memory_mut(|mem| mem.close_popup());
+                    egui::Popup::close_all(ui.ctx());
                 }
             }
         }

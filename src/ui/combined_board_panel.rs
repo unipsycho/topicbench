@@ -210,11 +210,11 @@ fn paint_board(
     };
 
     // Section chrome header (matches Simulation / Export panels).
-    let save_id = egui::Id::new(("combined_save_open", board_id));
-    let open_id = egui::Id::new(("combined_lib_open", board_id));
+    let save_id = egui::Id::unique(("combined_save_open", board_id));
+    let open_id = egui::Id::unique(("combined_lib_open", board_id));
     let header_title = chrome_title(&title);
-    let png_dlg = egui::Id::new(("dlg_combined_png", board_id));
-    let png_h_key = egui::Id::new(("dlg_combined_png_h", board_id));
+    let png_dlg = egui::Id::unique(("dlg_combined_png", board_id));
+    let png_h_key = egui::Id::unique(("dlg_combined_png_h", board_id));
     // Capture before the header strip shrinks available height.
     let export_plot_h = ui.available_height().max(120.0);
     icons::section_header_bar(ui, |ui| {
@@ -323,7 +323,7 @@ fn paint_board(
         let mut dismiss = false;
         let mut do_save = false;
         egui::Window::new("combined_save_chrome")
-            .id(egui::Id::new(("combined_save_win", board_id)))
+            .id(egui::Id::unique(("combined_save_win", board_id)))
             .title_bar(false)
             .collapsible(false)
             .resizable(false)
@@ -420,7 +420,7 @@ fn paint_board(
         .unwrap_or(false);
     if show_open {
         let names: Vec<String> = store.library.iter().map(|e| e.name.clone()).collect();
-        let pick_id = egui::Id::new(("combined_lib_pick", board_id));
+        let pick_id = egui::Id::unique(("combined_lib_pick", board_id));
         let mut pick = ui
             .ctx()
             .data(|d| d.get_temp::<String>(pick_id))
@@ -429,7 +429,7 @@ fn paint_board(
         let mut do_open = false;
         let mut do_delete = false;
         egui::Window::new("combined_open_chrome")
-            .id(egui::Id::new(("combined_open_win", board_id)))
+            .id(egui::Id::unique(("combined_open_win", board_id)))
             .title_bar(false)
             .collapsible(false)
             .resizable(false)
@@ -624,8 +624,8 @@ fn paint_board(
         })
         .collect();
 
-    let png_dlg = egui::Id::new(("dlg_combined_png", board_id));
-    let png_h_key = egui::Id::new(("dlg_combined_png_h", board_id));
+    let png_dlg = egui::Id::unique(("dlg_combined_png", board_id));
+    let png_h_key = egui::Id::unique(("dlg_combined_png_h", board_id));
     if let Some(path_opt) = crate::ui::native_dialog::poll_path(ui.ctx(), png_dlg) {
         let plot_h_png = ui
             .ctx()
@@ -783,7 +783,7 @@ fn paint_multi_series_plot(
             ui.allocate_exact_size(egui::vec2(plot_w, plot_h), egui::Sense::hover());
 
         let font = egui::TextStyle::Small.resolve(ui.style());
-        let label_h = ui.fonts(|f| f.row_height(&font));
+        let label_h = ui.fonts_mut(|f| f.row_height(&font));
         let y_inset = (label_h * 0.5 + 1.0).min(plot_h * 0.2);
         let plot = egui::Rect::from_min_max(
             Pos2::new(rect.left(), rect.top() + y_inset),
@@ -795,7 +795,7 @@ fn paint_multi_series_plot(
         painter.rect_filled(rect, 2.0, CHROME_COMBO_BG());
 
         let grid = Stroke::new(1.0_f32, CHROME_SEP());
-        let y_popup_id = egui::Id::new(("combined_y_scale", board_id));
+        let y_popup_id = egui::Id::unique(("combined_y_scale", board_id));
         let any_manual = y_min.is_some() || y_max.is_some();
         // Soft accent on the label column when either limit is manual.
         if any_manual {
@@ -824,7 +824,7 @@ fn paint_multi_series_plot(
                 CHROME_MUTED()
             };
             let text = fmt_scale(v);
-            let galley = ui.fonts(|f| f.layout_no_wrap(text, font.clone(), color));
+            let galley = ui.fonts_mut(|f| f.layout_no_wrap(text, font.clone(), color));
             let mut ty = y - galley.size().y * 0.5;
             ty = ty.clamp(label_rect.top(), label_rect.bottom() - galley.size().y);
             let tx = (label_rect.right() - galley.size().x - 2.0).max(label_rect.left());
@@ -1039,12 +1039,12 @@ fn paint_multi_series_plot(
                 let mut max_w = 0.0_f32;
                 let mut galleys = Vec::new();
                 for (text, color) in &lines {
-                    let g = ui.fonts(|f| f.layout_no_wrap(text.clone(), font.clone(), *color));
+                    let g = ui.fonts_mut(|f| f.layout_no_wrap(text.clone(), font.clone(), *color));
                     max_w = max_w.max(g.size().x);
                     galleys.push(g);
                 }
                 let pad = 6.0;
-                let line_h = ui.fonts(|f| f.row_height(&font));
+                let line_h = ui.fonts_mut(|f| f.row_height(&font));
                 let box_h = line_h * galleys.len() as f32 + pad * 2.0;
                 let box_w = max_w + pad * 2.0;
                 let mut bx = pos.x + 10.0;
@@ -1088,7 +1088,7 @@ fn paint_multi_series_plot(
         let font = egui::TextStyle::Small.resolve(ui.style());
         let painter = ui.painter_at(xr);
         for (frac, text) in [(0.0_f32, left_l), (0.5, mid_l), (1.0, right_l)] {
-            let galley = ui.fonts(|f| f.layout_no_wrap(text, font.clone(), CHROME_MUTED()));
+            let galley = ui.fonts_mut(|f| f.layout_no_wrap(text, font.clone(), CHROME_MUTED()));
             let align = if frac <= 0.0 {
                 0.0
             } else if frac >= 1.0 {

@@ -356,8 +356,8 @@ fn paint_transport(
             .clicked()
         {
             ui.ctx().data_mut(|d| {
-                d.insert_temp(egui::Id::new("scn_add_group_open"), true);
-                d.insert_temp(egui::Id::new("scn_add_group_name"), String::new());
+                d.insert_temp(egui::Id::unique("scn_add_group_open"), true);
+                d.insert_temp(egui::Id::unique("scn_add_group_name"), String::new());
             });
         }
     });
@@ -392,7 +392,7 @@ fn paint_left(
             ui.set_max_width(list_w);
 
             // Collapse state: local HashSet of closed group ids (not persisted).
-            let collapsed_key = egui::Id::new("scn_collapsed_groups");
+            let collapsed_key = egui::Id::unique("scn_collapsed_groups");
             let mut collapsed: HashSet<String> = ui
                 .ctx()
                 .data(|d| d.get_temp::<HashSet<String>>(collapsed_key))
@@ -566,7 +566,7 @@ fn paint_group_header(
     if named {
         let g = egui::Rect::from_min_size(egui::pos2(x, rect.top()), egui::vec2(GRIP_W, ROW_H));
         icons::paint_drag_grip(ui, g);
-        let grip_id = egui::Id::new(("scn_grp_grip", group_id));
+        let grip_id = egui::Id::unique(("scn_grp_grip", group_id));
         let grip_resp = hover_tip::attach(
             ui.interact(g, grip_id, Sense::drag())
                 .on_hover_cursor(CursorIcon::Grab),
@@ -592,7 +592,7 @@ fn paint_group_header(
     let chev_rect = egui::Rect::from_min_size(egui::pos2(x, rect.top()), egui::vec2(14.0, ROW_H));
     let tri_resp = ui.interact(
         chev_rect,
-        egui::Id::new(("scn_grp_tri", group_id)),
+        egui::Id::unique(("scn_grp_tri", group_id)),
         Sense::click(),
     );
     paint_disclosure_chevron(ui, chev_rect, open, tri_resp.hovered());
@@ -617,7 +617,7 @@ fn paint_group_header(
     if named {
         let trash_resp = ui.interact(
             trash_rect,
-            egui::Id::new(("scn_grp_trash", group_id)),
+            egui::Id::unique(("scn_grp_trash", group_id)),
             Sense::click(),
         );
         if let Some(tex) = icons.get("delete_red") {
@@ -750,7 +750,7 @@ fn paint_scenario_row(
         egui::vec2(GRIP_W, ROW_H),
     );
     icons::paint_drag_grip(ui, grip_rect);
-    let grip_id = egui::Id::new(("scn_row_grip", id));
+    let grip_id = egui::Id::unique(("scn_row_grip", id));
     let grip_resp = hover_tip::attach(
         ui.interact(grip_rect, grip_id, Sense::drag())
             .on_hover_cursor(CursorIcon::Grab),
@@ -799,7 +799,7 @@ fn paint_scenario_row(
 
     let trash_resp = ui.interact(
         trash_rect,
-        egui::Id::new(("scn_trash", id)),
+        egui::Id::unique(("scn_trash", id)),
         Sense::click(),
     );
     if let Some(tex) = icons.get("delete_red") {
@@ -964,8 +964,8 @@ fn draw_add_group_modal(
     icons: &IconSet,
     status: &mut String,
 ) {
-    let open_key = egui::Id::new("scn_add_group_open");
-    let name_key = egui::Id::new("scn_add_group_name");
+    let open_key = egui::Id::unique("scn_add_group_open");
+    let name_key = egui::Id::unique("scn_add_group_name");
     let open = ctx.data(|d| d.get_temp::<bool>(open_key)).unwrap_or(false);
     if !open {
         return;
@@ -975,7 +975,7 @@ fn draw_add_group_modal(
         .unwrap_or_default();
     let mut close = false;
     let mut do_create = false;
-    egui::Modal::new(egui::Id::new("topicbench_scn_add_group")).show(ctx, |ui| {
+    egui::Modal::new(egui::Id::unique("topicbench_scn_add_group")).show(ctx, |ui| {
         ui.set_min_width(360.0);
         ui.set_max_width(400.0);
         icons::section_header_bar(ui, |ui| {
@@ -1218,7 +1218,7 @@ fn paint_right(
         } else {
             egui::Button::new("Add").min_size(add_min)
         };
-        egui::menu::menu_custom_button(ui, add_btn, |ui| {
+        egui::containers::menu::MenuButton::from_button(add_btn).ui(ui, |ui| {
             ui.set_min_width(140.0);
             ui.spacing_mut().item_spacing.y = 2.0;
             for (k, label) in [
@@ -1231,7 +1231,7 @@ fn paint_right(
                     draft.steps.push(blank_step(k, &default_profile));
                     dirty = true;
                     client.selected_step = Some(draft.steps.len().saturating_sub(1));
-                    ui.close_menu();
+                    ui.close();
                 }
             }
         });
@@ -1311,7 +1311,7 @@ fn paint_right(
                 );
 
                 icons::paint_drag_grip(ui, grip_rect);
-                let grip_id = egui::Id::new(("scn_step_grip", &sel_id, i));
+                let grip_id = egui::Id::unique(("scn_step_grip", &sel_id, i));
                 let grip_response = hover_tip::attach(
                     ui.interact(grip_rect, grip_id, Sense::drag())
                         .on_hover_cursor(CursorIcon::Grab),
@@ -1353,7 +1353,7 @@ fn paint_right(
                 paint_step_row_label(ui, label_rect, &primary, &summary, 13.0);
                 let body_resp = ui.interact(
                     body_rect,
-                    egui::Id::new(("scn_step_body", &sel_id, i)),
+                    egui::Id::unique(("scn_step_body", &sel_id, i)),
                     Sense::click(),
                 );
                 if body_resp.clicked() {
@@ -1363,7 +1363,7 @@ fn paint_right(
                 // Per-step trash — always drawn in reserved right chrome.
                 let trash_resp = ui.interact(
                     trash_rect,
-                    egui::Id::new(("scn_step_trash", &sel_id, i)),
+                    egui::Id::unique(("scn_step_trash", &sel_id, i)),
                     Sense::click(),
                 );
                 if let Some(tex) = icons.get("delete_red") {
@@ -1739,7 +1739,7 @@ fn paint_step_row_label(
             },
         );
     }
-    let galley = ui.fonts(|f| f.layout_job(job));
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
     let painter = ui.painter().with_clip_rect(rect);
     painter.galley(
         egui::pos2(rect.left(), rect.center().y - galley.size().y * 0.5),
@@ -1779,7 +1779,7 @@ fn paint_truncated_label(
             ..Default::default()
         },
     );
-    let galley = ui.fonts(|f| f.layout_job(job));
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
     let painter = ui.painter().with_clip_rect(rect);
     painter.galley(
         egui::pos2(rect.left(), rect.center().y - galley.size().y * 0.5),
@@ -1828,14 +1828,14 @@ fn handle_import_export(
     icons: &IconSet,
     status: &mut String,
 ) {
-    let export_dlg = egui::Id::new("dlg_scn_export");
-    let export_text_key = egui::Id::new("dlg_scn_export_text");
-    let export_modal_key = egui::Id::new("scn_export_modal_open");
-    let export_scope_key = egui::Id::new("scn_export_scope");
-    let import_dlg = egui::Id::new("dlg_scn_import");
-    let import_path_key = egui::Id::new("dlg_scn_import_path");
-    let import_modal_key = egui::Id::new("scn_import_modal_open");
-    let import_choice_key = egui::Id::new("scn_import_choice");
+    let export_dlg = egui::Id::unique("dlg_scn_export");
+    let export_text_key = egui::Id::unique("dlg_scn_export_text");
+    let export_modal_key = egui::Id::unique("scn_export_modal_open");
+    let export_scope_key = egui::Id::unique("scn_export_scope");
+    let import_dlg = egui::Id::unique("dlg_scn_import");
+    let import_path_key = egui::Id::unique("dlg_scn_import_path");
+    let import_modal_key = egui::Id::unique("scn_import_modal_open");
+    let import_choice_key = egui::Id::unique("scn_import_choice");
     let armed = client.toolbar_armed();
 
     if icons
@@ -1871,7 +1871,7 @@ fn handle_import_export(
             });
         let mut close = false;
         let mut do_export = false;
-        egui::Modal::new(egui::Id::new("topicbench_scn_export")).show(ui.ctx(), |ui| {
+        egui::Modal::new(egui::Id::unique("topicbench_scn_export")).show(ui.ctx(), |ui| {
             ui.set_min_width(380.0);
             ui.set_max_width(420.0);
             icons::section_header_bar(ui, |ui| {
@@ -2035,7 +2035,7 @@ fn handle_import_export(
             .unwrap_or(ImportModeChoice::Merge);
         let mut close = false;
         let mut do_import = false;
-        egui::Modal::new(egui::Id::new("topicbench_scn_import")).show(ui.ctx(), |ui| {
+        egui::Modal::new(egui::Id::unique("topicbench_scn_import")).show(ui.ctx(), |ui| {
             ui.set_min_width(400.0);
             ui.set_max_width(440.0);
             icons::section_header_bar(ui, |ui| {

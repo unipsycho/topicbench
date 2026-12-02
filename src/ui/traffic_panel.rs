@@ -161,7 +161,7 @@ fn one_line(
         break_anywhere: true,
         overflow_character: Some('…'),
     };
-    ui.fonts(|f| f.layout_job(job))
+    ui.fonts_mut(|f| f.layout_job(job))
 }
 
 pub fn draw(
@@ -500,7 +500,7 @@ pub fn draw(
                 let icon_resp = hover_tip::attach(
                     ui.interact(
                         icon_rect.expand(2.0),
-                        ui.id().with(("tr_copy", i)),
+                        ui.scope_id().with(("tr_copy", i)),
                         Sense::click(),
                     ),
                     "Copy payload",
@@ -513,7 +513,7 @@ pub fn draw(
 
                 // Arrival time.
                 let time = line.at.format("%H:%M:%S").to_string();
-                let tg = ui.fonts(|f| {
+                let tg = ui.fonts_mut(|f| {
                     f.layout_no_wrap(
                         time,
                         egui::TextStyle::Small.resolve(ui.style()),
@@ -532,20 +532,20 @@ pub fn draw(
                 let small = egui::TextStyle::Small.resolve(ui.style());
                 if line.retain {
                     let accent = CHROME_ACCENT_BORDER();
-                    let g = ui.fonts(|f| f.layout_no_wrap("R".into(), small.clone(), accent));
+                    let g = ui.fonts_mut(|f| f.layout_no_wrap("R".into(), small.clone(), accent));
                     let w = g.size().x;
                     painter.galley(egui::pos2(fx, cy - g.size().y * 0.5), g, accent);
                     fx += w + 4.0;
                 }
                 if line.qos.as_u8() > 0 {
-                    let g = ui.fonts(|f| {
+                    let g = ui.fonts_mut(|f| {
                         f.layout_no_wrap(format!("Q{}", line.qos.as_u8()), small.clone(), CHROME_MUTED())
                     });
                     painter.galley(egui::pos2(fx, cy - g.size().y * 0.5), g, CHROME_MUTED());
                 }
                 if line.retain || line.qos.as_u8() > 0 {
                     let _ = hover_tip::attach(
-                        ui.interact(flag_rect, ui.id().with(("tr_flags", i)), Sense::hover()),
+                        ui.interact(flag_rect, ui.scope_id().with(("tr_flags", i)), Sense::hover()),
                         format!(
                             "{}QoS {} as delivered (the lower of the publisher's QoS and your subscription QoS)",
                             if line.retain { "Retained message · " } else { "" },
@@ -568,7 +568,7 @@ pub fn draw(
                     topic_color,
                 );
                 let topic_resp = hover_tip::attach(
-                    ui.interact(topic_rect, ui.id().with(("tr_topic", i)), Sense::click()),
+                    ui.interact(topic_rect, ui.scope_id().with(("tr_topic", i)), Sense::click()),
                     "Click to copy topic",
                 );
                 if topic_resp.clicked() {
@@ -588,7 +588,7 @@ pub fn draw(
                     );
                     let preview: String = line.payload.chars().take(800).collect();
                     let pay_resp = hover_tip::attach(
-                        ui.interact(pay_rect, ui.id().with(("tr_pay", i)), Sense::click()),
+                        ui.interact(pay_rect, ui.scope_id().with(("tr_pay", i)), Sense::click()),
                         format!("{preview}\n\n(click to copy)"),
                     );
                     if pay_resp.clicked() {
@@ -598,7 +598,7 @@ pub fn draw(
                 }
             }
         });
-    view.scroll_y = out.state.offset.y;
+    view.scroll_y = out.state.clamped_offset().y;
 
     let resp = ui.allocate_response(
         egui::vec2(ui.available_width(), 6.0),

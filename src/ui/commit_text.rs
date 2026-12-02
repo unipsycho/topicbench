@@ -96,14 +96,14 @@ pub fn step_blur_commit(
 /// focus identity mid-edit. Returns `true` when `committed` changed.
 pub fn commit_on_blur_text_edit(
     ui: &mut egui::Ui,
-    id_key: impl std::hash::Hash,
+    id_key: impl std::hash::Hash + std::fmt::Debug,
     committed: &mut String,
     desired_width: f32,
     hint: &str,
 ) -> bool {
-    let edit_id = egui::Id::new(("tb_commit_edit", &id_key));
-    let buf_id = egui::Id::new(("tb_commit_buf", &id_key));
-    let pending_id = egui::Id::new(("tb_commit_pending", &id_key));
+    let edit_id = egui::Id::unique(("tb_commit_edit", &id_key));
+    let buf_id = egui::Id::unique(("tb_commit_buf", &id_key));
+    let pending_id = egui::Id::unique(("tb_commit_pending", &id_key));
 
     let prior = ui.ctx().data(|d| BlurCommitState {
         buffer: d.get_temp::<String>(buf_id),
@@ -135,13 +135,17 @@ pub fn commit_on_blur_text_edit(
 
     ui.ctx().data_mut(|d| {
         match &out.state.buffer {
-            Some(b) => d.insert_temp(buf_id, b.clone()),
+            Some(b) => {
+                d.insert_temp(buf_id, b.clone());
+            }
             None => {
                 d.remove_temp::<String>(buf_id);
             }
         }
         match &out.state.pending {
-            Some(p) => d.insert_temp(pending_id, p.clone()),
+            Some(p) => {
+                d.insert_temp(pending_id, p.clone());
+            }
             None => {
                 d.remove_temp::<String>(pending_id);
             }

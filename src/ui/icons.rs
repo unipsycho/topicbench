@@ -1060,7 +1060,7 @@ pub fn ribbon_group(
 
 /// Paint `caption` rotated −90° (reads upward) centered in `rect`.
 fn paint_rotated_section_label(ui: &mut egui::Ui, rect: egui::Rect, caption: &str) {
-    let galley = ui.fonts(|f| {
+    let galley = ui.fonts_mut(|f| {
         f.layout_no_wrap(
             caption.to_owned(),
             FontId::proportional(zoomed_font_size(ui, 11.0)),

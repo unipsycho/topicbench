@@ -85,7 +85,7 @@ pub fn draw_popup(
     if close {
         *open = false;
         // Drop any in-progress form when the window closes.
-        ctx.data_mut(|d| d.remove::<BookmarkForm>(egui::Id::new("bm_form")));
+        ctx.data_mut(|d| d.remove::<BookmarkForm>(egui::Id::unique("bm_form")));
     }
 }
 
@@ -110,10 +110,10 @@ fn paint_bookmarks_body(
                 *close = true;
             }
             // Off-thread native dialogs — avoid Linux Wayland "app hung" ANR.
-            let export_dlg = egui::Id::new("dlg_bm_export");
-            let import_dlg = egui::Id::new("dlg_bm_import");
-            let import_mode_dlg = egui::Id::new("dlg_bm_import_mode");
-            let import_path_key = egui::Id::new("dlg_bm_import_path");
+            let export_dlg = egui::Id::unique("dlg_bm_export");
+            let import_dlg = egui::Id::unique("dlg_bm_import");
+            let import_mode_dlg = egui::Id::unique("dlg_bm_import_mode");
+            let import_path_key = egui::Id::unique("dlg_bm_import_path");
             if icons
                 .tiny_header(ui, "export", false, "Export bookmarks")
                 .clicked()
@@ -208,7 +208,7 @@ fn paint_bookmarks_body(
             .unwrap_or_default();
         ui.ctx().data_mut(|d| {
             d.insert_temp(
-                egui::Id::new("bm_form"),
+                egui::Id::unique("bm_form"),
                 BookmarkForm {
                     edit_id: None,
                     profile_id: default_profile,
@@ -223,7 +223,7 @@ fn paint_bookmarks_body(
     // Add / edit form (when open).
     let mut form = ui
         .ctx()
-        .data(|d| d.get_temp::<BookmarkForm>(egui::Id::new("bm_form")));
+        .data(|d| d.get_temp::<BookmarkForm>(egui::Id::unique("bm_form")));
     if let Some(ref mut f) = form {
         let mut dismiss = false;
         let mut save = false;
@@ -312,11 +312,11 @@ fn paint_bookmarks_body(
         }
         if dismiss {
             ui.ctx()
-                .data_mut(|d| d.remove::<BookmarkForm>(egui::Id::new("bm_form")));
+                .data_mut(|d| d.remove::<BookmarkForm>(egui::Id::unique("bm_form")));
             form = None;
         } else {
             ui.ctx()
-                .data_mut(|d| d.insert_temp(egui::Id::new("bm_form"), f.clone()));
+                .data_mut(|d| d.insert_temp(egui::Id::unique("bm_form"), f.clone()));
         }
     }
 
@@ -339,7 +339,7 @@ fn paint_bookmarks_body(
         .collect();
 
     // Keyboard nav while Bookmarks viewport focused (skip when typing in Add/Edit).
-    let sel_id = egui::Id::new("bm_kb_selected");
+    let sel_id = egui::Id::unique("bm_kb_selected");
     let mut selected = ui.ctx().data(|d| d.get_temp::<String>(sel_id));
     if selected
         .as_ref()
@@ -350,7 +350,7 @@ fn paint_bookmarks_body(
     if selected.is_none() {
         selected = flat_ids.first().cloned();
     }
-    let typing = ui.ctx().wants_keyboard_input();
+    let typing = ui.ctx().egui_wants_keyboard_input();
     if !typing && !flat_ids.is_empty() {
         let mut delta = 0i32;
         let mut activate = false;
@@ -453,7 +453,7 @@ fn paint_bookmarks_body(
                 );
 
                 icons::paint_drag_grip(ui, grip_rect);
-                let grip_id = egui::Id::new(("bm_grip", id.as_str()));
+                let grip_id = egui::Id::unique(("bm_grip", id.as_str()));
                 let grip_response = ui
                     .interact(grip_rect, grip_id, Sense::drag())
                     .on_hover_cursor(CursorIcon::Grab)
@@ -539,7 +539,7 @@ fn paint_bookmarks_body(
                     b.label.clone()
                 };
                 let tip = format!("{} — click or Enter to jump", b.topic);
-                ui.allocate_new_ui(egui::UiBuilder::new().max_rect(body_rect), |ui| {
+                ui.scope_builder(egui::UiBuilder::new().max_rect(body_rect), |ui| {
                     // Stay inside body_rect so ScrollArea content width cannot grow.
                     ui.set_min_size(body_rect.size());
                     ui.set_max_size(body_rect.size());
@@ -600,7 +600,7 @@ fn paint_bookmarks_body(
                     });
                 });
 
-                ui.allocate_new_ui(egui::UiBuilder::new().max_rect(edit_rect), |ui| {
+                ui.scope_builder(egui::UiBuilder::new().max_rect(edit_rect), |ui| {
                     ui.with_layout(
                         egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
                         |ui| {
@@ -613,7 +613,7 @@ fn paint_bookmarks_body(
                         },
                     );
                 });
-                ui.allocate_new_ui(egui::UiBuilder::new().max_rect(jump_rect), |ui| {
+                ui.scope_builder(egui::UiBuilder::new().max_rect(jump_rect), |ui| {
                     ui.with_layout(
                         egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
                         |ui| {
@@ -631,7 +631,7 @@ fn paint_bookmarks_body(
                         },
                     );
                 });
-                ui.allocate_new_ui(egui::UiBuilder::new().max_rect(trash_rect), |ui| {
+                ui.scope_builder(egui::UiBuilder::new().max_rect(trash_rect), |ui| {
                     ui.with_layout(
                         egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
                         |ui| {
@@ -651,7 +651,7 @@ fn paint_bookmarks_body(
     if let Some(b) = start_edit {
         ui.ctx().data_mut(|d| {
             d.insert_temp(
-                egui::Id::new("bm_form"),
+                egui::Id::unique("bm_form"),
                 BookmarkForm {
                     edit_id: Some(b.id),
                     profile_id: b.profile_id,
@@ -732,7 +732,7 @@ fn open_ancestors(ctx: &egui::Context, profile_id: &str, topic: &str) {
 }
 
 fn set_path_open(ctx: &egui::Context, profile_id: &str, path: &str, open: bool) {
-    let id = egui::Id::new(("topic-tree", profile_id, path));
+    let id = egui::Id::unique(("topic-tree", profile_id, path));
     let mut state =
         egui::collapsing_header::CollapsingState::load_with_default_open(ctx, id, open);
     state.set_open(open);

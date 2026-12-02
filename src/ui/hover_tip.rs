@@ -3,7 +3,7 @@
 use eframe::egui::{self, Order, Response, WidgetText};
 
 fn block_id() -> egui::Id {
-    egui::Id::new("mqtt_master_block_hover_tips")
+    egui::Id::unique("mqtt_master_block_hover_tips")
 }
 
 /// Publish whether floating overlays should suppress tips from widgets underneath.
@@ -28,7 +28,7 @@ pub fn attach(response: Response, tip: impl Into<WidgetText>) -> Response {
 }
 
 fn modal_id() -> egui::Id {
-    egui::Id::new("mqtt_modal_overlay_open")
+    egui::Id::unique("mqtt_modal_overlay_open")
 }
 
 /// Publish whether a full-screen modal (Settings, Shortcuts, About, Update) is open.

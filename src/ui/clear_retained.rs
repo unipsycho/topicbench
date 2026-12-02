@@ -35,11 +35,11 @@ struct TopicNow {
 }
 
 fn branch_key() -> egui::Id {
-    egui::Id::new("clear_retained_branch_confirm")
+    egui::Id::unique("clear_retained_branch_confirm")
 }
 
 fn topic_key() -> egui::Id {
-    egui::Id::new("clear_retained_topic_now")
+    egui::Id::unique("clear_retained_topic_now")
 }
 
 fn is_connected(sessions: &SessionManager, profile_id: &str) -> bool {

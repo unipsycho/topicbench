@@ -97,7 +97,7 @@ fn paint_profile_row_body(
 const AUTOSAVE_DELAY: std::time::Duration = std::time::Duration::from_millis(500);
 
 fn delete_pending_id() -> egui::Id {
-    egui::Id::new("profiles_delete_pending")
+    egui::Id::unique("profiles_delete_pending")
 }
 
 /// Ask for confirmation before deleting `id` (used by the row trash and the Delete shortcut).
@@ -116,7 +116,7 @@ fn flush_autosave(_ctx: &egui::Context, profiles: &mut ProfileStore, status: &mu
 }
 
 fn profiles_base_w_id() -> egui::Id {
-    egui::Id::new("profiles_panel_base_w")
+    egui::Id::unique("profiles_panel_base_w")
 }
 
 /// Collapsible sub-section: clickable header row (arrow + icon + title) over an indented body.
@@ -285,7 +285,7 @@ pub fn draw(
             ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW_H), Sense::hover());
         let row_hovered = ui.rect_contains_pointer(row_rect);
         let hover_t = ui.ctx().animate_bool_with_time(
-            egui::Id::new(("profile_row_hover", id.as_str())),
+            egui::Id::unique(("profile_row_hover", id.as_str())),
             row_hovered,
             0.12,
         );
@@ -322,7 +322,7 @@ pub fn draw(
         );
 
         icons::paint_drag_grip(ui, grip_rect);
-        let grip_id = egui::Id::new(("profile_grip", id.as_str()));
+        let grip_id = egui::Id::unique(("profile_grip", id.as_str()));
         let grip_response = hover_tip::attach(
             ui.interact(grip_rect, grip_id, Sense::drag())
                 .on_hover_cursor(CursorIcon::Grab),
@@ -360,7 +360,7 @@ pub fn draw(
         paint_profile_row_body(ui, icons, body_rect, &name, selected, state, msg_count);
         let body_response = ui.interact(
             body_rect,
-            egui::Id::new(("profile_body", id.as_str())),
+            egui::Id::unique(("profile_body", id.as_str())),
             Sense::click(),
         );
 
@@ -368,7 +368,7 @@ pub fn draw(
         let del_resp = hover_tip::attach(
             ui.interact(
                 del_rect,
-                egui::Id::new(("profile_del", id.as_str())),
+                egui::Id::unique(("profile_del", id.as_str())),
                 Sense::click(),
             ),
             "Delete profile",
@@ -587,7 +587,7 @@ fn profile_menu(
         pick = Some(ProfileMenu::Delete);
     }
     if pick.is_some() {
-        ui.close_menu();
+        ui.close();
     }
     pick
 }
@@ -955,7 +955,7 @@ fn draw_selected(
                     .hint_text("/path/to/certs"),
             );
             // Off-thread native dialog — avoid Linux Wayland "app hung" ANR.
-            let certs_dlg = egui::Id::new("dlg_certs_folder");
+            let certs_dlg = egui::Id::unique("dlg_certs_folder");
             if icons
                 .tiny(ui, "certificates", false, "Choose certs folder")
                 .clicked()
@@ -1108,12 +1108,12 @@ fn draw_selected(
                     egui::pos2(rect.left() + 8.0, rect.top()),
                     egui::pos2(remove_rect.left() - 4.0, rect.bottom()),
                 );
-                ui.allocate_new_ui(egui::UiBuilder::new().max_rect(text_rect), |ui| {
+                ui.scope_builder(egui::UiBuilder::new().max_rect(text_rect), |ui| {
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                         clipboard::topic_label(ui, sub, status);
                     });
                 });
-                let rm_id = ui.id().with(("sub_rm", i));
+                let rm_id = ui.scope_id().with(("sub_rm", i));
                 let rm_resp = hover_tip::attach(
                     ui.interact(remove_rect, rm_id, Sense::click()),
                     "Remove filter",

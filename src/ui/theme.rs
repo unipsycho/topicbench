@@ -129,8 +129,7 @@ pub fn apply_theme(ctx: &egui::Context, tokens: &ChromeTokens) {
     visuals.panel_fill = tokens.bg;
     visuals.window_fill = tokens.bg;
     visuals.extreme_bg_color = tokens.status;
-    visuals.code_bg_color = tokens.status;
-    // Panel splitters / separators use noninteractive.bg_stroke — theme from sep
+        // Panel splitters / separators use noninteractive.bg_stroke — theme from sep
     // so Latte (and other light palettes) keep a readable grip line.
     visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, tokens.sep);
 
@@ -150,7 +149,7 @@ pub fn apply_theme(ctx: &egui::Context, tokens: &ChromeTokens) {
     apply_control_accent_visuals(&mut visuals, tokens);
     apply_shape_visuals(&mut visuals, tokens);
     ctx.set_visuals(visuals);
-    ctx.style_mut(|s| {
+    ctx.global_style_mut(|s| {
         // Slightly wider than egui's 5px default — easier to grab beside Middle overlays.
         s.interaction.resize_grab_radius_side = s.interaction.resize_grab_radius_side.max(8.0);
         apply_spacing(&mut s.spacing);
@@ -213,7 +212,8 @@ pub fn apply_shape_visuals(visuals: &mut Visuals, t: &ChromeTokens) {
         spread: 0,
         color: Color32::from_black_alpha(shadow_a),
     };
-    visuals.striped = false;
+    visuals.grid.striped = false;
+    visuals.table.striped = false;
     visuals.indent_has_left_vline = true;
     visuals.collapsing_header_frame = false;
     visuals.hyperlink_color = t.accent_border;
@@ -328,7 +328,7 @@ pub fn install_fonts(ctx: &egui::Context) {
     );
     fonts.font_data.insert(
         "phosphor".into(),
-        std::sync::Arc::new(egui_phosphor::Variant::Regular.font_data()),
+        std::sync::Arc::new(egui::FontData::from_static(egui_phosphor::Variant::Regular.font_bytes())),
     );
     // Phosphor right after the primary face: its glyphs live in the Private Use
     // Area, which egui's bundled emoji-icon-font also claims.

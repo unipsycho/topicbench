@@ -294,25 +294,25 @@ impl MqttMonitorApp {
 
     /// Reserve top chrome space only — real ribbon/status paint after CentralPanel
     /// on Middle overlays so sticky/tree scroll cannot draw over the navbar.
-    pub(super) fn reserve_top_chrome(&mut self, ctx: &egui::Context) -> TopChromeRects {
-        let ribbon = egui::TopBottomPanel::top("ribbon")
+    pub(super) fn reserve_top_chrome(&mut self, root: &mut egui::Ui) -> TopChromeRects {
+        let ribbon = egui::Panel::top("ribbon")
             .resizable(false)
-            .exact_height(RIBBON_PANEL_H)
+            .exact_size(RIBBON_PANEL_H)
             .show_separator_line(false)
             .frame(
                 egui::Frame::NONE
                     .fill(CHROME_BG())
                     .stroke(egui::Stroke::new(1.0_f32, CHROME_SEP())),
             )
-            .show(ctx, |ui| {
+            .show(root, |ui| {
                 reserve_side_panel_space(ui);
             });
 
-        let status = egui::TopBottomPanel::top("status_strip")
-            .exact_height(STATUS_STRIP_H)
+        let status = egui::Panel::top("status_strip")
+            .exact_size(STATUS_STRIP_H)
             .show_separator_line(false)
             .frame(egui::Frame::NONE.fill(CHROME_BG()))
-            .show(ctx, |ui| {
+            .show(root, |ui| {
                 reserve_side_panel_space(ui);
             });
 
@@ -378,7 +378,7 @@ impl MqttMonitorApp {
 
         const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
         let ver_font = FontId::new(10.0, FontFamily::Proportional);
-        let ver_g = ui.fonts(|f| {
+        let ver_g = ui.fonts_mut(|f| {
             f.layout_no_wrap(format!("v{APP_VERSION}"), ver_font, CHROME_MUTED())
         });
         let ver_gap = 6.0;
@@ -386,7 +386,7 @@ impl MqttMonitorApp {
         let brand_w = logo_w + ver_gap + ver_g.size().x + 8.0;
 
         // Left: brand → groups → Stats (Stats right-aligned inside left rect).
-        ui.allocate_new_ui(egui::UiBuilder::new().max_rect(left_rect), |ui| {
+        ui.scope_builder(egui::UiBuilder::new().max_rect(left_rect), |ui| {
             // Clip to the band plus a few px vertically: an exact-height clip shaved
             // the bottom stroke and rounded corners off each ribbon group card.
             ui.set_clip_rect(left_rect.expand2(egui::vec2(0.0, 3.0)));
@@ -447,7 +447,7 @@ impl MqttMonitorApp {
         });
 
         // Zoom always: dedicated absolute-right widget (after Stats / left cluster).
-        ui.allocate_new_ui(egui::UiBuilder::new().max_rect(zoom_rect), |ui| {
+        ui.scope_builder(egui::UiBuilder::new().max_rect(zoom_rect), |ui| {
             ui.set_clip_rect(zoom_rect);
             self.draw_ribbon_zoom(ui, ctx);
         });
@@ -515,7 +515,7 @@ impl MqttMonitorApp {
     /// Side panels only reserve space first; their real UI is painted afterward on a
     /// higher layer so sticky/tree content cannot bleed through when the window is
     /// narrow and panels overlap (egui paints CentralPanel last on the background layer).
-    pub(super) fn draw_panels(&mut self, ctx: &egui::Context) {
+    pub(super) fn draw_panels(&mut self, root: &mut egui::Ui) {
         let mut profiles_rect = None;
         let mut publish_rect = None;
         let mut payload_rect = None;
@@ -527,11 +527,11 @@ impl MqttMonitorApp {
             // exact_width re-asserts the desired size each frame so expand restores usable width.
             // resizable(false): built-in grip extends into Central and steals topic-tree ▶ hits;
             // Foreground seam grip (below) owns resize instead.
-            let r = egui::SidePanel::left("profiles")
-                .exact_width(self.settings.profiles_panel_width)
+            let r = egui::Panel::left("profiles")
+                .exact_size(self.settings.profiles_panel_width)
                 .resizable(false)
                 .show_separator_line(false)
-                .show(ctx, |ui| {
+                .show(root, |ui| {
                     reserve_side_panel_space(ui);
                 });
             profiles_rect = Some(r.response.rect);
@@ -539,11 +539,11 @@ impl MqttMonitorApp {
 
         if self.panels.publish {
             // Min ~half of prior 200 — leaves more room for Topic tree when the window shrinks.
-            let r = egui::SidePanel::right("publish")
-                .exact_width(self.settings.publish_panel_width)
+            let r = egui::Panel::right("publish")
+                .exact_size(self.settings.publish_panel_width)
                 .resizable(false)
                 .show_separator_line(false)
-                .show(ctx, |ui| {
+                .show(root, |ui| {
                     reserve_side_panel_space(ui);
                 });
             publish_rect = Some(r.response.rect);
@@ -551,11 +551,11 @@ impl MqttMonitorApp {
 
         if self.panels.payload {
             // Min ~half of prior 220 — Topic tree keeps search/icons instead of clipping first.
-            let r = egui::SidePanel::right("payload")
-                .exact_width(self.settings.payload_panel_width)
+            let r = egui::Panel::right("payload")
+                .exact_size(self.settings.payload_panel_width)
                 .resizable(false)
                 .show_separator_line(false)
-                .show(ctx, |ui| {
+                .show(root, |ui| {
                     reserve_side_panel_space(ui);
                 });
             payload_rect = Some(r.response.rect);
@@ -568,12 +568,10 @@ impl MqttMonitorApp {
                     .fill(CHROME_BG())
                     .inner_margin(egui::Margin { left: 4, right: 4, top: 4, bottom: 2 }),
             )
-            .show(ctx, |ui| {
+            .show(root, |ui| {
                 // Clip to central panel only (not full screen → no ribbon bleed).
                 let panel_rect = ui.max_rect();
                 ui.set_clip_rect(panel_rect);
-                // AA room for strokes/#N; not a substitute for flash::ITEM_CLIP_CLEAR on items.
-                ui.visuals_mut().clip_rect_margin = 4.0;
                 // Scrollbar track reserve only — independent of per-item ITEM_CLIP_CLEAR.
                 {
                     let scroll = &mut ui.spacing_mut().scroll;
@@ -674,6 +672,7 @@ impl MqttMonitorApp {
             });
 
         // Paint side panel contents above the central column (covers overlap bleed).
+        let ctx = &root.ctx().clone();
         self.draw_side_panel_overlays(ctx, profiles_rect, publish_rect, payload_rect);
     }
 
@@ -906,7 +905,7 @@ impl MqttMonitorApp {
         }
         // Topic-tree Import remap modal (Pro sidecar).
         if self.tree_import.open
-            || crate::ui::native_dialog::path_pending(egui::Id::new("dlg_tree_import_browse"))
+            || crate::ui::native_dialog::path_pending(egui::Id::unique("dlg_tree_import_browse"))
         {
             topic_tree_panel::draw_import_modal(
                 ctx,
@@ -1069,7 +1068,7 @@ enum SideResizeEdge {
 
 /// Grab strip width for Foreground-layer side-panel resize (egui default is 5).
 fn side_resize_grab_w(ctx: &egui::Context) -> f32 {
-    ctx.style()
+    ctx.global_style()
         .interaction
         .resize_grab_radius_side
         .max(8.0)
@@ -1082,7 +1081,7 @@ fn side_resize_grab_w(ctx: &egui::Context) -> f32 {
 /// wide widgets ratchet `AreaState.size` a few px into the Topic tree and steal ▶ hits.
 fn side_panel_overlay(
     ctx: &egui::Context,
-    overlay_id: impl Into<egui::Id>,
+    overlay_id: &str,
     rect: egui::Rect,
     resize_edge: SideResizeEdge,
     add_contents: impl FnOnce(&mut egui::Ui),
@@ -1098,7 +1097,7 @@ fn side_panel_overlay(
         }
     }
 
-    egui::Area::new(overlay_id.into())
+    egui::Area::new(egui::Id::unique(overlay_id))
         .order(egui::Order::Middle)
         .fixed_pos(content.min)
         .default_size(content.size())
@@ -1130,7 +1129,7 @@ fn side_panel_overlay(
                 egui::StrokeKind::Inside,
             );
             let inner_r = card_r.shrink2(egui::vec2(8.0, 6.0));
-            ui.allocate_ui_at_rect(inner_r, |ui| {
+            ui.scope_builder(egui::UiBuilder::new().max_rect(inner_r), |ui| {
                 ui.set_clip_rect(card_r.shrink(1.0));
                 ui.set_max_size(inner_r.size());
                 ui.set_min_height(inner_r.height());
@@ -1148,7 +1147,7 @@ fn side_panel_overlay(
 /// let `AreaState.size` ratchet until the line vanished after a few drags.
 fn side_panel_resize_grip(
     ctx: &egui::Context,
-    grip_id: impl Into<egui::Id>,
+    grip_id: &str,
     panel_rect: egui::Rect,
     edge: SideResizeEdge,
     range: std::ops::RangeInclusive<f32>,
@@ -1169,7 +1168,7 @@ fn side_panel_resize_grip(
         }
     };
 
-    let id = grip_id.into();
+    let id = egui::Id::unique(grip_id);
     // Middle, not Foreground: floating panel windows live on Foreground, and dragging a
     // Foreground grip raised it above them (and left it there). The grip never overlaps a
     // side-panel overlay (their content excludes the grab strip), so Middle is enough.
@@ -1229,7 +1228,7 @@ fn side_panel_resize_grip(
 /// Paint top chrome (ribbon / status) above central scroll (same z-order fix as sides).
 fn top_chrome_overlay(
     ctx: &egui::Context,
-    overlay_id: impl Into<egui::Id>,
+    overlay_id: &str,
     rect: egui::Rect,
     add_contents: impl FnOnce(&mut egui::Ui),
 ) {
@@ -1240,7 +1239,7 @@ fn top_chrome_overlay(
     } else {
         egui::Margin::symmetric(8, 4)
     };
-    egui::Area::new(overlay_id.into())
+    egui::Area::new(egui::Id::unique(overlay_id))
         .order(egui::Order::Middle)
         .fixed_pos(rect.min)
         .default_size(rect.size())
@@ -1273,7 +1272,7 @@ pub(super) fn apply_font_zoom(ctx: &egui::Context, factor: f32) {
             FontId::new((id.size * factor).max(8.0), id.family),
         );
     }
-    ctx.style_mut(|s| s.text_styles = styles);
+    ctx.global_style_mut(|s| s.text_styles = styles);
 }
 
 /// Paint budget in logical/UI px — fits CMD_H band.

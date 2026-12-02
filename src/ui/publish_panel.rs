@@ -249,7 +249,7 @@ pub fn draw(
     // reserve space in the parent placer the way allocate_exact_size does.
     let remaining = ui.available_size();
     let (rect, _) = ui.allocate_exact_size(remaining, Sense::hover());
-    ui.allocate_new_ui(UiBuilder::new().max_rect(rect), |ui| {
+    ui.scope_builder(UiBuilder::new().max_rect(rect), |ui| {
         egui::ScrollArea::vertical()
             .id_salt("publish-recent")
             .auto_shrink([false, false])
@@ -296,14 +296,15 @@ const PAYLOAD_MIN_H: f32 = 120.0;
 /// Cap height to leftover panel space (minus reserve for controls/Recent) and scroll inside.
 fn draw_payload_editor(ui: &mut egui::Ui, payload: &mut String, json_invalid: bool) {
     let font_size = egui::TextStyle::Monospace.resolve(ui.style()).size;
-    let mut layouter = |ui: &egui::Ui, text: &str, wrap_width: f32| -> Arc<egui::Galley> {
+    let mut layouter = |ui: &egui::Ui, text_buf: &dyn egui::TextBuffer, wrap_width: f32| -> Arc<egui::Galley> {
+        let text = text_buf.as_str();
         let mut job = if json_view::looks_like_json(text) {
             json_view::highlight_job(text, font_size)
         } else {
             json_view::plain_mono_job(text, font_size)
         };
         job.wrap.max_width = wrap_width;
-        ui.fonts(|f| f.layout_job(job))
+        ui.fonts_mut(|f| f.layout_job(job))
     };
 
     let frame = if json_invalid {

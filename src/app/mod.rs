@@ -355,7 +355,8 @@ impl eframe::App for MqttMonitorApp {
         }
     }
 
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = &root.ctx().clone();
         // Apply Pro theme tokens when catalog/fetch updates (sidecar down → Classic).
         if let Some(tc) = self.theme_client.as_mut() {
             tc.pump(ctx);
@@ -465,7 +466,7 @@ impl eframe::App for MqttMonitorApp {
 
         // Splash owns the first frames — skip ribbon/panels (MQTT poll still runs above).
         let splash_active = if let Some(splash) = self.splash.as_mut() {
-            splash.tick_and_paint(ctx)
+            splash.tick_and_paint(root)
         } else {
             false
         };
@@ -601,8 +602,8 @@ impl eframe::App for MqttMonitorApp {
         }
         // Reserve top chrome, paint central/sides, then ribbon/status on Middle overlays
         // so sticky/tree scroll cannot draw over the navbar (same pattern as side panels).
-        let top_chrome = self.reserve_top_chrome(ctx);
-        self.draw_panels(ctx);
+        let top_chrome = self.reserve_top_chrome(root);
+        self.draw_panels(root);
         self.draw_top_chrome_overlays(ctx, top_chrome);
         self.draw_undocked_topic_trees(ctx);
         self.draw_undocked_payloads(ctx);

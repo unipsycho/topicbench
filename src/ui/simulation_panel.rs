@@ -427,13 +427,13 @@ fn body(
 
         // Far right: Import / Export / Open playback (CSV tape).
         // Off-thread native dialogs — avoid Linux Wayland "app hung" ANR.
-        let playback_dlg = egui::Id::new("dlg_sim_playback");
-        let export_dlg = egui::Id::new("dlg_sim_export");
-        let export_text_key = egui::Id::new("dlg_sim_export_text");
-        let import_dlg = egui::Id::new("dlg_sim_import");
-        let import_mode_dlg = egui::Id::new("dlg_sim_import_mode");
-        let import_err_dlg = egui::Id::new("dlg_sim_import_err");
-        let import_path_key = egui::Id::new("dlg_sim_import_path");
+        let playback_dlg = egui::Id::unique("dlg_sim_playback");
+        let export_dlg = egui::Id::unique("dlg_sim_export");
+        let export_text_key = egui::Id::unique("dlg_sim_export_text");
+        let import_dlg = egui::Id::unique("dlg_sim_import");
+        let import_mode_dlg = egui::Id::unique("dlg_sim_import_mode");
+        let import_err_dlg = egui::Id::unique("dlg_sim_import_err");
+        let import_path_key = egui::Id::unique("dlg_sim_import_path");
         let toolbar_ok = client.toolbar_armed();
         {
             if toolbar_btn(ui, icons, "playback", "Open playback", toolbar_ok)
@@ -669,7 +669,7 @@ fn delete_selection(client: &mut SimClientState, status: &mut String) {
 }
 
 fn handle_sim_list_keys(ctx: &egui::Context, client: &mut SimClientState, status: &mut String) {
-    if ctx.wants_keyboard_input() || client.rows.is_empty() {
+    if ctx.egui_wants_keyboard_input() || client.rows.is_empty() {
         return;
     }
     // Only when the sim list has a selection (avoids stealing profile Delete/arrows).
@@ -744,14 +744,14 @@ fn handle_marquee(
     row_rects: &[(String, egui::Rect)],
     list_rect: egui::Rect,
 ) {
-    let marquee_id = egui::Id::new("sim_list_marquee");
+    let marquee_id = egui::Id::unique("sim_list_marquee");
     let pointer = ui.input(|i| i.pointer.clone());
     let mods = ui.input(|i| i.modifiers);
     let mut marquee = ui.ctx().data_mut(|d| d.get_temp::<SimMarquee>(marquee_id));
 
     // Start on primary press over the list when not typing into a field.
     if pointer.primary_pressed()
-        && !ui.ctx().wants_keyboard_input()
+        && !ui.ctx().egui_wants_keyboard_input()
         && pointer
             .interact_pos()
             .is_some_and(|p| list_rect.contains(p))
@@ -925,7 +925,7 @@ fn draw_row(
                 ui.allocate_exact_size(Vec2::new(line_w, ROW_H), egui::Sense::hover());
             // Capture ScrollArea clip before child UiBuilder (max_rect alone would replace it).
             let parent_clip = ui.clip_rect();
-            ui.allocate_new_ui(egui::UiBuilder::new().max_rect(line_rect), |ui| {
+            ui.scope_builder(egui::UiBuilder::new().max_rect(line_rect), |ui| {
                 ui.set_clip_rect(parent_clip.intersect(line_rect));
                 ui.spacing_mut().item_spacing.x = COL_GAP;
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -963,7 +963,7 @@ fn draw_row(
                 ui.allocate_exact_size(Vec2::new(line_w, ROW_H), egui::Sense::hover());
             // Capture ScrollArea clip before child UiBuilder (max_rect alone would replace it).
             let parent_clip = ui.clip_rect();
-            ui.allocate_new_ui(egui::UiBuilder::new().max_rect(line_rect), |ui| {
+            ui.scope_builder(egui::UiBuilder::new().max_rect(line_rect), |ui| {
                 ui.set_clip_rect(parent_clip.intersect(line_rect));
                 ui.spacing_mut().item_spacing.x = COL_GAP;
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -1275,7 +1275,7 @@ fn draw_value_cell(
     );
     let rect = cell.inner;
     // Click on empty padding in the value cell still selects.
-    let resp = ui.interact(rect, ui.id().with(("sim_val", id)), egui::Sense::click());
+    let resp = ui.interact(rect, ui.scope_id().with(("sim_val", id)), egui::Sense::click());
     if resp.clicked() {
         apply_row_click(client, ids, id, mods);
     }
@@ -1293,7 +1293,7 @@ fn draw_gen_cell(
     // the combo, or Settings and the trash icon shift right on that row only.
     let (rect, _) = ui.allocate_exact_size(Vec2::new(COL_GEN, ROW_H), egui::Sense::hover());
     let parent_clip = ui.clip_rect();
-    ui.allocate_new_ui(egui::UiBuilder::new().max_rect(rect), |ui| {
+    ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
         ui.set_clip_rect(parent_clip.intersect(rect));
         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
             let mut gt = gen_type.to_string();
@@ -1329,7 +1329,7 @@ fn draw_settings_cell(
     // Exact clipped band — Constant ±% (and friends) cannot grow past COL_SETTINGS.
     let (rect, _) = ui.allocate_exact_size(Vec2::new(COL_SETTINGS, ROW_H), egui::Sense::hover());
     let parent_clip = ui.clip_rect();
-    ui.allocate_new_ui(egui::UiBuilder::new().max_rect(rect), |ui| {
+    ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
         ui.set_clip_rect(parent_clip.intersect(rect));
         // Parent may be right_to_left (trash pin) — force LTR so slots stay A→D.
         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -1356,7 +1356,7 @@ fn pin_settings_and_trash(
     // Exact rect so a fat Constant slider cannot expand past the row's right edge.
     let (rect, _) = ui.allocate_exact_size(Vec2::new(rem, ROW_H), egui::Sense::hover());
     let parent_clip = ui.clip_rect();
-    ui.allocate_new_ui(egui::UiBuilder::new().max_rect(rect), |ui| {
+    ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
         ui.set_clip_rect(parent_clip.intersect(rect));
         ui.spacing_mut().item_spacing.x = COL_GAP;
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1372,7 +1372,7 @@ fn pin_settings_and_trash(
 pub(crate) fn settings_slot(ui: &mut egui::Ui, width: f32, add_contents: impl FnOnce(&mut egui::Ui)) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, ROW_H), egui::Sense::hover());
     let parent_clip = ui.clip_rect();
-    ui.allocate_new_ui(egui::UiBuilder::new().max_rect(rect), |ui| {
+    ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
         ui.set_clip_rect(parent_clip.intersect(rect));
         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 3.0;
@@ -1397,7 +1397,7 @@ fn draw_delete_cell(
     status: &mut String,
 ) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(COL_DELETE, ROW_H), egui::Sense::hover());
-    ui.allocate_new_ui(egui::UiBuilder::new().max_rect(rect), |ui| {
+    ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
         if icons
             .tiny(ui, "delete_red", false, "Delete this simulation")
             .clicked()
@@ -1600,7 +1600,7 @@ pub(crate) fn edit_generator_inline(
                     dirty = true;
                 }
                 // Live syntax check via sidecar; cache per row until formula changes.
-                let cache_id = egui::Id::new(("sim_formula_ok", row_id));
+                let cache_id = egui::Id::unique(("sim_formula_ok", row_id));
                 let need = ui.ctx().data(|d| {
                     d.get_temp::<(String, bool)>(cache_id)
                         .map(|(f, _)| f != formula)
@@ -1920,11 +1920,11 @@ fn draw_open_playback_modal(
     // Block clicks to the sheet while the modal is open.
     ui.interact(
         full,
-        ui.id().with("open_playback_dim"),
+        ui.scope_id().with("open_playback_dim"),
         egui::Sense::click(),
     );
 
-    let panel = egui::Area::new(egui::Id::new("open_playback_modal"))
+    let panel = egui::Area::new(egui::Id::unique("open_playback_modal"))
         .order(egui::Order::Foreground)
         .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
         .movable(false)

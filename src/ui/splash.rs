@@ -75,14 +75,15 @@ impl SplashIntro {
             ctx.send_viewport_cmd(ViewportCommand::Transparent(false));
         }
         // Opaque panel fills again (splash left them transparent on glass platforms).
-        ctx.style_mut(|s| {
+        ctx.global_style_mut(|s| {
             s.visuals.panel_fill = CHROME_BG();
             s.visuals.window_fill = CHROME_BG();
         });
     }
 
     /// Paint splash; returns `true` while still active (caller should skip normal UI).
-    pub fn tick_and_paint(&mut self, ctx: &egui::Context) -> bool {
+    pub fn tick_and_paint(&mut self, root: &mut egui::Ui) -> bool {
+        let ctx = &root.ctx().clone();
         let skip = ctx.input(|i| {
             i.key_pressed(egui::Key::Escape)
                 || i.key_pressed(egui::Key::Space)
@@ -100,7 +101,7 @@ impl SplashIntro {
         ctx.request_repaint();
 
         // Keep egui panels from painting an opaque sheet over the glass.
-        ctx.style_mut(|s| {
+        ctx.global_style_mut(|s| {
             s.visuals.panel_fill = Color32::TRANSPARENT;
             s.visuals.window_fill = Color32::TRANSPARENT;
         });
@@ -112,7 +113,7 @@ impl SplashIntro {
 
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
-            .show(ctx, |ui| {
+            .show(root, |ui| {
                 let full = ui.max_rect();
                 let painter = ui.painter_at(full);
                 ui.allocate_rect(full, Sense::click());
@@ -134,7 +135,7 @@ impl SplashIntro {
 
                 if logo_a > 0.01 {
                     if let Some(logo) = &logo {
-                        let tex = logo.size_vec2();
+                        let tex = logo.resolution_vec2();
                         let target = full.size() * 0.5;
                         let fit = (target.x / tex.x).min(target.y / tex.y);
                         let draw = tex * fit * logo_scale;
