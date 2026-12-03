@@ -22,3 +22,5 @@ Cargo.lock.bak
 *.sk.hex
 ed25519.sk
 ed25519.sk.hex
+/CLAUDE.md
+/.claude/settings.json
