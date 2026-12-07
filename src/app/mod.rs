@@ -115,6 +115,10 @@ pub struct MqttMonitorApp {
     pro_update_info: Option<crate::pro::update_client::ProUpdateInfo>,
     /// Throttle Settings re-probes while Pro reports `checking` / `installing`.
     last_pro_update_probe: Option<Instant>,
+    /// In-flight background probe of the Pro sidecar (never block the UI thread on HTTP).
+    pro_probe_rx: Option<std::sync::mpsc::Receiver<Option<crate::pro::update_client::ProUpdateInfo>>>,
+    /// In-flight background Pro install request.
+    pro_install_rx: Option<std::sync::mpsc::Receiver<Result<(), String>>>,
     /// Pro MCP localhost Unix-socket bridge (None when not entitled / failed to bind).
     /// Settings → MCP will start/stop this later; v1 auto-starts when `mcp_server` is licensed.
     pro_bridge: Option<crate::pro::bridge::BridgeHandle>,
@@ -304,6 +308,8 @@ impl MqttMonitorApp {
             update_modal_fallback_note: None,
             pro_update_info: None,
             last_pro_update_probe: None,
+            pro_probe_rx: None,
+            pro_install_rx: None,
             pro_bridge,
             // Licensed + binary beside GUI → spawn Pro on a worker; free installs skip.
             pro_sidecar: crate::pro::sidecar_launch::SidecarLauncher::start_if_licensed(),
@@ -536,6 +542,39 @@ impl eframe::App for MqttMonitorApp {
         while let Some(ev) = self.update_service.try_recv() {
             self.handle_update_event(ev);
             ctx.request_repaint();
+        }
+        // Collect background Pro probe / install results.
+        if let Some(rx) = self.pro_probe_rx.as_ref() {
+            match rx.try_recv() {
+                Ok(info) => {
+                    self.pro_update_info = info;
+                    self.pro_probe_rx = None;
+                    ctx.request_repaint();
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    ctx.request_repaint_after(Duration::from_millis(100));
+                }
+                Err(_) => self.pro_probe_rx = None,
+            }
+        }
+        if let Some(rx) = self.pro_install_rx.as_ref() {
+            match rx.try_recv() {
+                Ok(res) => {
+                    self.pro_install_rx = None;
+                    match res {
+                        Ok(()) => {
+                            self.status = "Pro update installing…".into();
+                            self.refresh_pro_update_info();
+                        }
+                        Err(e) => self.status = format!("Pro update failed: {e}"),
+                    }
+                    ctx.request_repaint();
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    ctx.request_repaint_after(Duration::from_millis(100));
+                }
+                Err(_) => self.pro_install_rx = None,
+            }
         }
         // Re-probe Pro while Settings is open and sidecar is still checking/installing
         // (clients-host check is async; a one-shot probe right after POST stays on “Checking…”).

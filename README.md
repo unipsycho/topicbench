@@ -43,6 +43,10 @@ I'm happy with the performance: among the MQTT desktop tools I've tried, TopicBe
 
 ## What's new
 
+### 1.5.1
+
+- **Fixed slow Settings window and sluggish UI on Windows.** Opening Settings (and Check for updates) no longer blocks the UI while probing the Pro sidecar; the probe now runs in the background.
+
 ### 1.5.0
 
 - **Sparkplug B support (read)** — Sparkplug B protobuf payloads are now decoded into readable JSON in the topic tree and Payload panel, so stickies, search and graphs work on Sparkplug topics. Aliases in DATA messages resolve to metric names from the matching BIRTH. `STATE` messages pass through untouched.
@@ -50,18 +54,18 @@ I'm happy with the performance: among the MQTT desktop tools I've tried, TopicBe
 
 ## Download
 
-Latest free release: **[v1.5.0](https://github.com/unipsycho/topicbench/releases/tag/v1.5.0)** — typical asset sizes below (from that release).
+Latest free release: **[v1.5.1](https://github.com/unipsycho/topicbench/releases/tag/v1.5.1)** — typical asset sizes below (from that release).
 
 | | | Typical size |
 |:--|:--|:--|
-| **Windows** portable (x64) | [TopicBench-windows-x64-portable.zip](https://github.com/unipsycho/topicbench/releases/download/v1.5.0/TopicBench-windows-x64-portable.zip) | ~17 MB |
-| **Windows** exe (x64) | [topicbench-windows-x64.exe](https://github.com/unipsycho/topicbench/releases/download/v1.5.0/topicbench-windows-x64.exe) | ~35 MB |
-| **Linux** binary (x64) | [topicbench-linux-x64](https://github.com/unipsycho/topicbench/releases/download/v1.5.0/topicbench-linux-x64) | ~30 MB |
-| **Debian / Ubuntu** package (amd64) | [topicbench_1.5.0-1_amd64.deb](https://github.com/unipsycho/topicbench/releases/download/v1.5.0/topicbench_1.5.0-1_amd64.deb) | ~18 MB |
-| SHA-256 checksums | [SHA256SUMS](https://github.com/unipsycho/topicbench/releases/download/v1.5.0/SHA256SUMS) | |
+| **Windows** portable (x64) | [TopicBench-windows-x64-portable.zip](https://github.com/unipsycho/topicbench/releases/download/v1.5.1/TopicBench-windows-x64-portable.zip) | ~20 MB |
+| **Windows** exe (x64) | [topicbench-windows-x64.exe](https://github.com/unipsycho/topicbench/releases/download/v1.5.1/topicbench-windows-x64.exe) | ~40 MB |
+| **Linux** binary (x64) | [topicbench-linux-x64](https://github.com/unipsycho/topicbench/releases/download/v1.5.1/topicbench-linux-x64) | ~30 MB |
+| **Debian / Ubuntu** package (amd64) | [topicbench_1.5.1-1_amd64.deb](https://github.com/unipsycho/topicbench/releases/download/v1.5.1/topicbench_1.5.1-1_amd64.deb) | ~18 MB |
+| SHA-256 checksums | [SHA256SUMS](https://github.com/unipsycho/topicbench/releases/download/v1.5.1/SHA256SUMS) | |
 
 Windows: unzip the portable zip and run `TopicBench.exe`, or use the standalone `.exe`.
-Linux: canonical download is the bare **`topicbench-linux-x64`** binary (glibc **2.35+** — Ubuntu 22.04 / Debian 12 and newer). Debian / Ubuntu: `sudo apt install ./topicbench_1.5.0-1_amd64.deb`.
+Linux: canonical download is the bare **`topicbench-linux-x64`** binary (glibc **2.35+** — Ubuntu 22.04 / Debian 12 and newer). Debian / Ubuntu: `sudo apt install ./topicbench_1.5.1-1_amd64.deb`.
 
 **Updates:** the bare **Linux binary** and **Windows** portable / bare `.exe` can apply updates in place (download → verify SHA-256 → replace their own files).
 

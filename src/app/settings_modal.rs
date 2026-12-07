@@ -123,15 +123,22 @@ impl MqttMonitorApp {
         self.update_service.start_check();
         // Delegate Pro channel check to the sidecar when licensed (no Pro URLs in OSS).
         if crate::pro::is_licensed() {
-            crate::pro::update_client::request_check();
+            std::thread::spawn(crate::pro::update_client::request_check);
         }
         self.refresh_pro_update_info();
     }
 
     /// Probe localhost Pro sidecar for version / update status (hide lines if down).
     pub(super) fn refresh_pro_update_info(&mut self) {
-        self.pro_update_info = crate::pro::update_client::probe();
         self.last_pro_update_probe = Some(std::time::Instant::now());
+        if self.pro_probe_rx.is_some() {
+            return; // one probe at a time; result lands via the update loop
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.pro_probe_rx = Some(rx);
+        std::thread::spawn(move || {
+            let _ = tx.send(crate::pro::update_client::probe());
+        });
     }
 
     /// Apply a background update event on the UI thread.
@@ -379,12 +386,12 @@ impl MqttMonitorApp {
                 self.request_update_check(false);
             }
             if update_pro {
-                match crate::pro::update_client::request_install() {
-                    Ok(()) => {
-                        self.status = "Pro update installing…".into();
-                        self.refresh_pro_update_info();
-                    }
-                    Err(e) => self.status = format!("Pro update failed: {e}"),
+                if self.pro_install_rx.is_none() {
+                    let (tx, rx) = std::sync::mpsc::channel();
+                    self.pro_install_rx = Some(rx);
+                    std::thread::spawn(move || {
+                        let _ = tx.send(crate::pro::update_client::request_install());
+                    });
                 }
             }
             if save_clicked {
