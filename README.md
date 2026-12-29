@@ -1,5 +1,7 @@
 # TopicBench
 
+[![Listed on Rustyard](https://rustyard.store/badge.svg)](https://rustyard.store/apps/topicbench/)
+
 Free, open-source MQTT explorer and monitor for builders and testers.
 
 <p align="center">
